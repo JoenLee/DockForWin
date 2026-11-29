@@ -23,6 +23,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args.Length==2&&args[0]=="--verify-winter-snow")return WinterSnowChecks.Run(args[1]);
         if(args.Length==2&&args[0]=="--verify-release-profile-clocks")return ReleaseProfileClockChecks.Run(args[1]);
         if(args.Length==2&&args[0]=="--verify-figma-visual-correction")return FigmaVisualCorrectionChecks.Run(args[1]);
         if(args.Length==2&&args[0]=="--verify-figma-live")return FigmaLiveChecks.Run(args[1]);

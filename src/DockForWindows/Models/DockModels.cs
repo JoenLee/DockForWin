@@ -30,6 +30,9 @@ public sealed class PinnedItem
 
 public sealed class DockSettings
 {
+    public bool SnowEnabled {get;set;}
+    public bool SnowAccumulation {get;set;}=true;
+    public double SnowAmount {get;set;}=1;
     public int SchemaVersion { get; set; } = 1;
     public DockEdge Edge { get; set; } = DockEdge.Bottom;
     public DockTheme Theme { get; set; } = DockTheme.System;
@@ -83,6 +86,7 @@ public sealed class DockSettings
 
     public void Normalize()
     {
+        SnowAmount=double.IsFinite(SnowAmount)?Math.Clamp(SnowAmount,.3,2):1;
         IconSize = double.IsFinite(IconSize) ? Math.Clamp(IconSize, 32, 72) : 48;
         Spacing = double.IsFinite(Spacing) ? Math.Clamp(Spacing, 2, 18) : 8;
         Magnification = double.IsFinite(Magnification) ? Math.Clamp(Magnification, 1, 1.8) : 1.45;
@@ -150,6 +154,7 @@ public sealed class DockSettings
 
     public void ApplyPreferences(DockSettings source)
     {
+        SnowEnabled=source.SnowEnabled;SnowAccumulation=source.SnowAccumulation;SnowAmount=source.SnowAmount;
         Edge = source.Edge; Theme = source.Theme; Appearance = source.Appearance.Copy();
         InterfaceTheme = source.InterfaceTheme; InterfaceAccent = source.InterfaceAccent; Language = source.Language;
         InterfaceStyle = source.InterfaceStyle;

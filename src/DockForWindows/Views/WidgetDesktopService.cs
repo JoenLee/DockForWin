@@ -224,7 +224,7 @@ internal sealed class WidgetDesktopWindow : Window,DesktopWidgetLayers.ISource
     internal void Update(WidgetInstance item)
     {
         Instance=item;var definition=WidgetRegistry.Get(item.DefinitionId) with {Size=item.Size};
-        if(_host==null||_host.Definition!=definition){_host=new(definition,item.Exponent){LayoutTransform=_desktopScale};Content=new Border{Padding=new Thickness(24),Child=_host};}
+        if(_host==null||_host.Definition!=definition){_host=new(definition,item.Exponent){LayoutTransform=_desktopScale};Content=_host.CreateSnowDesktopContent();}
         double scale=WidgetDesktopLayout.ContentScale(item);_desktopScale.ScaleX=_desktopScale.ScaleY=scale;
         Width=item.Size.Width*scale+48;Height=item.Size.Height*scale+48;_host.SetExponent(item.Exponent);Render();Menu();if(Attached)Position();
     }

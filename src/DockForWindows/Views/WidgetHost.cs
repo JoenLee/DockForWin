@@ -74,6 +74,12 @@ internal sealed class WidgetHost : Grid
     private static readonly DropShadowEffect Shadow = CreateShadow();
     private bool _galleryShadow;
     private double _shadowStrength=1,_shadowBaseOpacity=.14;
+    internal FrameworkElement CreateSnowDesktopContent()
+    {
+        // Keep overhanging snow outside LayoutTransform: tight widget slots clip its negative Y extent.
+        var root=new Grid();root.Children.Add(new Border{Padding=new Thickness(24),Child=this});
+        root.Children.Add(new WinterSnowCap(_visual));return root;
+    }
     internal void UseGalleryShadow(){_galleryShadow=true;_shadowBaseOpacity=.19;_shadow.Effect=new DropShadowEffect{BlurRadius=24,ShadowDepth=8,Direction=270,Opacity=.19,Color=Color.FromRgb(39,69,74),RenderingBias=RenderingBias.Performance};}
     internal WidgetDefinition Definition { get; private set; }
     internal WidgetMaterial Material { get; private set; }
