@@ -122,7 +122,7 @@ internal sealed class WinterSnowService : IDisposable
                 double shake=landing.Motion.Observe(rect.X,rect.Y,ControlMotion.Now);
                 if(shake>0)Shed(landing.Snow,rect,strength:shake);
                 if(landing.Bounds!=rect)landing.Shape=null;
-                landing.Bounds=rect;landing.Clip=clip;_landings.Add(landing);
+                landing.Bounds=rect;landing.Snow.Width=Math.Max(1,rect.Width-10);landing.Clip=clip;_landings.Add(landing);
                 clip=new CombinedGeometry(GeometryCombineMode.Exclude,clip,new RectangleGeometry(rect));
             }
             foreach(var key in _normal.Keys.Where(k=>!live.Contains(k)).ToArray()){
@@ -140,6 +140,7 @@ internal sealed class WinterSnowService : IDisposable
                     double shake=motion.Observe(rect.X,rect.Y,ControlMotion.Now);
                     if(shake>0){Shed(cap.Snow,rect,strength:shake);cap.Refresh();}
                     _capBounds[cap]=rect;
+                    cap.Snow.Width=Math.Max(1,rect.Width-10);
                     // Covered native surfaces receive no flakes; their snow is painted by their own visual tree.
                     var nativeClip=parent!=null&&nativeClips.TryGetValue(new WindowInteropHelper(parent).Handle,out var visible)?visible:clip;
                     _landings.Add(new Landing{Bounds=rect,Snow=cap.Snow,Native=true,Clip=nativeClip});
@@ -150,6 +151,7 @@ internal sealed class WinterSnowService : IDisposable
             }
             var floorBounds=new Rect(0,Math.Max(0,ActualHeight-1),Math.Max(1,ActualWidth),0);
             if(_floor.Bounds!=floorBounds){_floor.Bounds=floorBounds;_floor.Shape=null;}
+            _floor.Snow.Width=Math.Max(1,floorBounds.Width-10);
             _landings.Add(_floor);
             if(!accumulate){foreach(var cap in WinterSnowCap.Active){cap.Snow.Clear();cap.Refresh();}foreach(var ledge in _normal.Values)ledge.Snow.Clear();_floor.Snow.Clear();}
             _drawing.InvalidateVisual();
@@ -216,7 +218,7 @@ internal sealed class WinterSnowService : IDisposable
                 foreach(var ledge in o._landings){
                     if(ledge.Native||ledge.Snow.Total<.01)continue;
                     if(ledge.Clip!=null)dc.PushClip(ledge.Clip);
-                    if(ledge.Shape==null||ledge.Snow.Dirty){ledge.Shape=WinterSnowCap.Shape(ledge.Snow,ledge.Bounds.X+5,ledge.Bounds.Top,Math.Max(1,ledge.Bounds.Width-10));ledge.Snow.Dirty=false;}dc.DrawGeometry(Brushes.AliceBlue,null,ledge.Shape);
+                    if(ledge.Shape==null||ledge.Snow.Dirty){ledge.Shape=WinterSnowCap.Shape(ledge.Snow,ledge.Bounds.X+5,ledge.Bounds.Top,Math.Max(1,ledge.Bounds.Width-10));ledge.Snow.Dirty=false;}dc.DrawGeometry(WinterSnowCap.Ink,null,ledge.Shape);
                     if(ledge.Clip!=null)dc.Pop();
                 }
             }

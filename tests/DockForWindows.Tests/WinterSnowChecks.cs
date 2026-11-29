@@ -29,6 +29,21 @@ internal static class WinterSnowChecks
         for(int j=0;j<60;j++)for(int i=0;i<96;i++)pile.Deposit(i/95d);
         Check(pile.Heights.Max()-pile.Heights.Min()>3,"saturated snow keeps irregular mounds instead of a flat roof");
         Check(pile.HeightAt(0)==0&&pile.HeightAt(1)==0,"snow tapers to zero at both edges");
+        foreach(double width in new[]{150d,500d,1400d}){
+            pile.Width=width;
+            double slope=Enumerable.Range(1,95).Max(i=>Math.Abs(pile.HeightAt(i/95d)-pile.HeightAt((i-1)/95d))/(width/95));
+            Check(slope<=.1401,"snow slopes stay shallow at surface width "+width);
+        }
+        var wide=new SnowLedge{Width=1400};for(int j=0;j<60;j++)for(int i=0;i<96;i++)wide.Deposit(i/95d);
+        int peaks=Enumerable.Range(1,94).Count(i=>wide.HeightAt(i/95d)>2&&wide.HeightAt(i/95d)>wide.HeightAt((i-1)/95d)&&wide.HeightAt(i/95d)>=wide.HeightAt((i+1)/95d));
+        Check(peaks>=4,"wide windows retain multiple broad snowbanks rather than stretching a single ridge");
+        Check(Enumerable.Range(10,76).Min(i=>wide.HeightAt(i/95d))<1.6,"wide snowbanks include thin valleys without a continuous thick white strip");
+        var snowVisual=new DrawingVisual();using(var dc=snowVisual.RenderOpen())dc.DrawGeometry(WinterSnowCap.Ink,null,WinterSnowCap.Shape(pile,8,36,400));
+        var snowBitmap=new RenderTargetBitmap(416,40,96,96,PixelFormats.Pbgra32);snowBitmap.Render(snowVisual);
+        var contact=new byte[416*4];snowBitmap.CopyPixels(new Int32Rect(0,35,416,1),contact,416*4,0);
+        Check(Enumerable.Range(0,416).All(i=>contact[i*4+3]<160),"contact row feathers instead of forming an opaque white seam");
+        snowBitmap.CopyPixels(new Int32Rect(0,36,416,1),contact,416*4,0);
+        Check(Enumerable.Range(0,416).All(i=>contact[i*4+3]==0),"snow paints no white lip below the surface edge");
         double before=pile.Total,edge=pile.Heights[4];pile.Remove(.5,.15);
         Check(pile.Total<before&&pile.Heights[4]==edge,"click clears a local patch while retaining surrounding snow");
         before=pile.Total;pile.Dislodge(.4);Check(Math.Abs(pile.Total-before*.6)<.0001,"shake retains snow that did not dislodge");
@@ -48,12 +63,13 @@ internal static class WinterSnowChecks
                 Check(Application.Current.Windows.Cast<Window>().Any(w=>w.Title=="DockForWin Winter Snow"),"enabled creates per-monitor overlays");
                 var cap=WinterSnowCap.Active.First();for(int i=0;i<96;i++)for(int j=0;j<12;j++)cap.Snow.Deposit(i/95d);
                 cap.Refresh();await Task.Delay(600);
-                var at=cap.Target.TranslatePoint(new Point(cap.Target.ActualWidth*.5,0),window);
+                double peak=Enumerable.Range(0,96).MaxBy(i=>cap.Snow.HeightAt(i/95d))/95d;
+                var at=cap.Target.TranslatePoint(new Point(cap.Target.ActualWidth*peak,0),window);
                 var bitmap=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(window);
                 var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var output=File.Create(Path.Combine(folder,"native-cap.png")))encoder.Save(output);
-                var pixel=new byte[4];bitmap.CopyPixels(new Int32Rect((int)at.X,(int)at.Y-3,1,1),pixel,4,0);
+                var pixel=new byte[4];bitmap.CopyPixels(new Int32Rect((int)at.X,(int)(at.Y-cap.Snow.HeightAt(peak)*.7),1,1),pixel,4,0);
                 Check(pixel[0]>180&&pixel[1]>180&&pixel[2]>180,"native widget snow renders above the actual card without clipping");
-                before=cap.Snow.Total;var screen=cap.Target.PointToScreen(new Point(cap.Target.ActualWidth*.5,-3));winter.ClearAt(screen);
+                before=cap.Snow.Total;var screen=cap.Target.PointToScreen(new Point(cap.Target.ActualWidth*peak,-cap.Snow.HeightAt(peak)*.5));winter.ClearAt(screen);
                 Check(cap.Snow.Total<before&&cap.Snow.Total>0,"live click path removes native snow locally");
                 Check(winter.AirborneDebris>0,"cleared snow becomes falling particles");
                 winter.Clear();Check(cap.Snow.Total==0,"clear reaches native caps");
