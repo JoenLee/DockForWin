@@ -94,6 +94,11 @@ internal sealed partial class SettingsWindow : SettingsShellWindow
         Toggle(animation,LocalizedText.Get("启用动画"),"animations",_draft.Animations,v=>_draft.Animations=v);
         Range(animation,LocalizedText.Get("波浪放大倍率"),"magnification",1,1.8,_draft.Magnification,"0.00'×'",v=>_draft.Magnification=v,.05,false);Range(animation,LocalizedText.Get("波浪上浮高度"),"hover-lift",0,64,_draft.HoverLift,"0' px'",v=>_draft.HoverLift=v,1,false);Range(animation,LocalizedText.Get("弹跳高度"),"bounce-height",8,64,_draft.BounceHeight,"0' px'",v=>_draft.BounceHeight=v,1,false);Range(animation,LocalizedText.Get("弹跳时长"),"bounce-duration",350,1800,_draft.BounceDuration,"0' ms'",v=>_draft.BounceDuration=v,50,false);
         foreach(var id in new[]{"magnification","hover-lift","bounce-height","bounce-duration"})Require(_ranges[id],()=>_draft.Animations&&!_ui.ReducedMotion);
+        var winter=Section(motion,"冬日雪景","桌面飘雪，Dock、小组件、窗口顶部和屏幕底部积雪。轻拖保留，急甩抖落；左键点雪清理，最小化时自由掉落。默认关闭，保存后记住开关。跟随系统减少动画设置。");
+        Toggle(winter,"开启冬日雪景","winter-snow-enabled",_draft.SnowEnabled,v=>_draft.SnowEnabled=v);
+        Toggle(winter,"顶部积雪","winter-snow-accumulation",_draft.SnowAccumulation,v=>_draft.SnowAccumulation=v);
+        Range(winter,"降雪量","winter-snow-amount",.3,2,_draft.SnowAmount,"0.0'×'",v=>_draft.SnowAmount=v,.1,false);
+        winter.Children.Add(SettingsButton("清除积雪",(_,_)=>WinterSnowService.Current?.Clear()));
         var library=Section(apps,LocalizedText.Get("固定项目"),LocalizedText.Get("从任意位置拖入应用、文档或文件夹即可固定，不需要桌面快捷方式；固定和取消固定立即保存。"));
         var adders=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,12,0,12)};var addApp=SettingsButton(LocalizedText.Get("添加应用或文件…"),(_,_)=>_dock.AddApplication());addApp.Margin=new Thickness(0,0,8,0);adders.Children.Add(addApp);var addFolder=SettingsButton(LocalizedText.Get("添加文件夹…"),(_,_)=>_dock.AddFolder());addFolder.Margin=new Thickness(0);adders.Children.Add(addFolder);library.Children.Add(adders);
         var recent=Section(apps,LocalizedText.Get("运行与最近使用"),LocalizedText.Get("固定应用之后显示其他运行或最近使用的项目，以分隔线分开。回收站始终保留在末端。"));

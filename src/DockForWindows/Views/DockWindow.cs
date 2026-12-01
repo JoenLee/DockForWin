@@ -49,6 +49,7 @@ public sealed partial class DockWindow : Window
     private const double GlassSettleSeconds = 1.5;
     private Palette _palette;
     private DockSettings? _previewSettings;
+    internal DockSettings WinterSettings=>ViewSettings;
     private DockSettings ViewSettings => _previewSettings ?? _model.Settings;
     private bool _closing;
     private SettingsWindow? _settings;
@@ -99,6 +100,7 @@ public sealed partial class DockWindow : Window
             Margin = new Thickness(16, 0, 16, 0), CanContentScroll = false, Focusable = false
         };
         _root.Children.Add(_scroll);
+        _root.Children.Add(new WinterSnowCap(_surface));
         _strip.IconSpanChanged += UpdatePlateSpan;
         _scroll.ScrollChanged += (_, _) => UpdatePlateSpan(_strip.IconSpan);
         _strip.AllowDrop = true;

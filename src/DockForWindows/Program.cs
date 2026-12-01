@@ -50,6 +50,7 @@ public static class Program
             var window = new DockWindow(model, tracker);
             app.MainWindow = window;
             using var widgets=new WidgetDesktopService(model);
+            using var winterSnow=new WinterSnowService(()=>window.WinterSettings);
             tracker.WindowsChanged += model.UpdateWindows;
             using var trayIcon = CreateTrayIcon();
             using var tray = new Forms.NotifyIcon { Text = LocalizedText.Get("DockForWin · 程序坞"), Icon = trayIcon, Visible = true };
