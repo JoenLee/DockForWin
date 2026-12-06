@@ -11,52 +11,40 @@ internal static class SettingsScrollMotion
 {
     private sealed class State
     {
-        internal required Func<bool> Enabled;
-        internal double Target,LastInput;
-        internal readonly TranslateTransform Bounce=new();
-        internal UIElement? Cached;internal bool HitTestable;
-    }
-    // While the page glides, its content is one cached texture that only moves: the controls' drop shadows and
-    // the toolbar's sample of the page are not re-rendered on every frame. Hover is paused for the glide (rows
-    // passing under a still pointer would otherwise re-render the cache), and a click stops the glide first.
-    private static void BeginGlide(ScrollViewer viewer,State state)
-    {
-        if(state.Cached is not null||viewer.Content is not UIElement body||body.CacheMode is not null)return;
-        state.Cached=body;state.HitTestable=body.IsHitTestVisible;
-        body.CacheMode=new BitmapCache{SnapsToDevicePixels=true};body.IsHitTestVisible=false;
-        if(viewer.Background is null)viewer.Background=Brushes.Transparent;
-    }
-    private static void EndGlide(State state)
-    {
-        if(state.Cached is not {} body)return;
-        state.Cached=null;body.CacheMode=null;body.IsHitTestVisible=state.HitTestable;
+        internal required ListScrollMotion Motion;
+        internal required TranslateTransform Overscroll;
+        internal double TopInset;
+        internal bool FadeEdges;
     }
     private static readonly ConditionalWeakTable<ScrollViewer,State> States=new();
-    private static readonly DependencyProperty OffsetProperty=DependencyProperty.RegisterAttached("Offset",typeof(double),typeof(SettingsScrollMotion),new PropertyMetadata(0d,(o,e)=>((ScrollViewer)o).ScrollToVerticalOffset((double)e.NewValue)));
-    private static readonly DependencyProperty BounceProperty=DependencyProperty.RegisterAttached("Bounce",typeof(double),typeof(SettingsScrollMotion),new PropertyMetadata(0d,(o,e)=>{if(States.TryGetValue((ScrollViewer)o,out var state))state.Bounce.Y=(double)e.NewValue;}));
-    internal static void Attach(ScrollViewer viewer,Func<bool> enabled)
+    internal static void Attach(ScrollViewer viewer,Func<bool> enabled,double topInset=0,bool fadeEdges=true)
     {
-        if(States.TryGetValue(viewer,out _))return;
-        var state=new State{Enabled=enabled};States.Add(viewer,state);viewer.ClipToBounds=true;
+        if(States.TryGetValue(viewer,out var existing)){existing.TopInset=topInset;UpdateViewport(viewer,existing);return;}
+        var shift=new TranslateTransform();var state=new State{Motion=new ListScrollMotion(viewer,shift),Overscroll=shift,TopInset=topInset,FadeEdges=fadeEdges};States.Add(viewer,state);viewer.ClipToBounds=true;
         viewer.PreviewMouseWheel+=(_,e)=>{
-            if(e.Handled)return;
-            for(DependencyObject? child=e.OriginalSource as DependencyObject;child!=null&&child!=viewer;child=child is FrameworkContentElement content?content.Parent:VisualTreeHelper.GetParent(child)){
-                if(child is WidgetCarousel or ComboBox||child is TextBox {AcceptsReturn:true}||child is ScrollViewer)return;
-            }
+            if(e.Handled||e.Delta==0)return;
+            for(DependencyObject? child=e.OriginalSource as DependencyObject;child is not null&&child!=viewer;child=child is FrameworkContentElement content?content.Parent:VisualTreeHelper.GetParent(child))
+                if(child is ComboBox||child is TextBox {AcceptsReturn:true}||child is ScrollViewer)return;
             if(viewer.ScrollableHeight<=0)return;
-            if(!state.Enabled()){Stop(viewer,state);viewer.ScrollToVerticalOffset(viewer.VerticalOffset-e.Delta*.65);e.Handled=true;return;}
-            if(ControlMotion.Now-state.LastInput>.7){state.Target=viewer.VerticalOffset;ControlMotion.Stop(viewer,OffsetProperty,viewer.VerticalOffset);}state.LastInput=ControlMotion.Now;
-            double requested=state.Target-e.Delta*.65;state.Target=Math.Clamp(requested,0,viewer.ScrollableHeight);
-            bool boundary=e.Delta>0&&viewer.VerticalOffset<.5||e.Delta<0&&viewer.VerticalOffset>=viewer.ScrollableHeight-.5;
-            if(boundary){
-                viewer.ApplyTemplate();if(viewer.Template.FindName("PART_ScrollContentPresenter",viewer) is ScrollContentPresenter presenter)presenter.RenderTransform=state.Bounce;
-                ControlMotion.Stop(viewer,BounceProperty,e.Delta>0?9:-9);ControlMotion.To(viewer,BounceProperty,0,speed:1.5,damping:ControlMotion.PageDamping);
-            }
-            if(Math.Abs(state.Target-viewer.VerticalOffset)>.5)BeginGlide(viewer,state);
-            ControlMotion.To(viewer,OffsetProperty,state.Target,speed:1.12,completed:()=>EndGlide(state));e.Handled=true;
+            if(enabled())state.Motion.Scroll(e.Delta);else {state.Motion.Stop();viewer.ScrollToVerticalOffset(viewer.VerticalOffset-e.Delta*.65);}
+            e.Handled=true;
         };
-        viewer.PreviewMouseDown+=(_,_)=>Stop(viewer,state);viewer.PreviewKeyDown+=(_,_)=>Stop(viewer,state);
-        viewer.IsVisibleChanged+=(_,_)=>{if(!viewer.IsVisible)Stop(viewer,state);};viewer.Unloaded+=(_,_)=>Stop(viewer,state);viewer.SizeChanged+=(_,_)=>Stop(viewer,state);
+        viewer.PreviewMouseDown+=(_,_)=>state.Motion.Stop();viewer.PreviewKeyDown+=(_,_)=>state.Motion.Stop();
+        viewer.Loaded+=(_,_)=>UpdateViewport(viewer,state);
+        viewer.SizeChanged+=(_,_)=>{state.Motion.Stop();UpdateViewport(viewer,state);};
+        viewer.IsVisibleChanged+=(_,_)=>{if(!viewer.IsVisible)state.Motion.Stop();else UpdateViewport(viewer,state);};viewer.Unloaded+=(_,_)=>state.Motion.Stop();
+        if(viewer.IsLoaded)UpdateViewport(viewer,state);
     }
-    private static void Stop(ScrollViewer viewer,State state){EndGlide(state);state.Target=viewer.VerticalOffset;state.LastInput=0;ControlMotion.Stop(viewer,OffsetProperty,viewer.VerticalOffset);ControlMotion.Stop(viewer,BounceProperty,0);}
+    private static void UpdateViewport(ScrollViewer viewer,State state)
+    {
+        viewer.ApplyTemplate();
+        if(viewer.Template?.FindName("PART_ScrollContentPresenter",viewer) is not ScrollContentPresenter presenter)return;
+        presenter.RenderTransform=state.Overscroll;presenter.ClipToBounds=true;
+        if(!state.FadeEdges)return;
+        double h=presenter.ActualHeight;if(h<=1)return;
+        double start=Math.Clamp(state.TopInset/h,0,.9),fade=Math.Min(18/h,(1-start)/3);
+        var mask=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,h),MappingMode=BrushMappingMode.Absolute};
+        mask.GradientStops.Add(new GradientStop(Colors.Transparent,start));mask.GradientStops.Add(new GradientStop(Colors.Black,start+fade));
+        mask.GradientStops.Add(new GradientStop(Colors.Black,1-fade));mask.GradientStops.Add(new GradientStop(Colors.Transparent,1));mask.Freeze();presenter.OpacityMask=mask;
+    }
 }

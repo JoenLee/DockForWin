@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.IO;
 using System.Linq;
@@ -38,21 +38,21 @@ internal static class DockInteractionChecks
         app.Startup+=async(_,_)=>{try{
             var white=RedesignChecks.Glyph(Brushes.White);var red=RedesignChecks.Glyph(Brushes.Red);
             var bare=(BitmapSource)IconPresentation.Normalize(red,ItemKind.Application,false)!;var gpt=(BitmapSource)IconPresentation.Normalize(red,ItemKind.Application,false,true)!;
-            Check(Pixel(bare,40,40)[3]==0&&Pixel(gpt,40,40)[3]>230,"ordinary icon has no generated square; GPT exception keeps its plate");
+            Check(Pixel(bare,40,40)[3]>230&&Pixel(gpt,40,40)[3]>230,"irregular icon receives a visible coloured plate");
             var narrow=new DrawingVisual();using(var dc=narrow.RenderOpen())dc.DrawRectangle(Brushes.Red,null,new Rect(20,4,8,80));var narrowImage=new RenderTargetBitmap(100,100,96,96,PixelFormats.Pbgra32);narrowImage.Render(narrow);
             var normalized=(BitmapSource)IconPresentation.Normalize(narrowImage,ItemKind.Document,true)!;var a=AlphaBounds(bare);var b=AlphaBounds(normalized);
-            Check(Math.Abs(Math.Max(a.Width,a.Height)-Math.Max(b.Width,b.Height))<=1,"bare icons share one visible longest-edge size without stretching");
-            Check(ReferenceEquals(bare,IconPresentation.Normalize(red,ItemKind.Application,true)),"transparent icon normalization reuses one cached result across themes");
+            Check(Math.Abs(Math.Max(a.Width,a.Height)-Math.Max(b.Width,b.Height))<=1,"coloured plates keep uniform bounds without stretching");
+            Check(ReferenceEquals(bare,IconPresentation.Normalize(red,ItemKind.Application,true)),"coloured icon normalization reuses one cached result across themes");
             var iconType=typeof(DockSurface).Assembly.GetType("DockForWindows.Views.ControlCenterIcon")!;var map=(System.Collections.Generic.Dictionary<string,string>)iconType.GetField("Icons",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
             Check(map["Hdr"]=="color-filter"&&map["NightLight"]=="eye"&&map["Screenshot"]=="scan"&&map["ScreenRecording"]=="videocam","HDR, eye-care, screenshot and recording use distinct official Filled symbols");
             var battery=(GeometryGroup)iconType.GetMethod("Shape",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{"Battery"})!;Check(battery.Children.Count>=4&&battery.Bounds.Width>.9,"SVG battery outline and terminal strokes are retained");
-            foreach(string label in new[]{"×","−","+"}){var type=typeof(DockSurface).Assembly.GetType("DockForWindows.Views.WindowControlGlyph")!;var glyph=(FrameworkElement)Activator.CreateInstance(type,F,null,new object[]{label,Brushes.Black},null)!;glyph.Measure(new Size(10,10));glyph.Arrange(new Rect(0,0,10,10));var image=new RenderTargetBitmap(10,10,96,96,PixelFormats.Pbgra32);image.Render(glyph);var bound=AlphaBounds(image);Check(Math.Abs(bound.X+bound.Width/2d-5)<=.5&&Math.Abs(bound.Y+bound.Height/2d-5)<=.5,"window "+label+" glyph is centered in both axes");}
+            foreach(string label in new[]{"×","−","+"}){var type=typeof(DockSurface).Assembly.GetType("DockForWindows.Views.WindowControlGlyph")!;var glyph=(FrameworkElement)Activator.CreateInstance(type,F,null,new object[]{label,Brushes.Black,Brushes.Transparent},null)!;glyph.Measure(new Size(10,10));glyph.Arrange(new Rect(0,0,10,10));var image=new RenderTargetBitmap(10,10,96,96,PixelFormats.Pbgra32);image.Render(glyph);var bound=AlphaBounds(image);Check(Math.Abs(bound.X+bound.Width/2d-5)<=.5&&Math.Abs(bound.Y+bound.Height/2d-5)<=.5,"window "+label+" glyph is centered in both axes");}
             Check(LaunchService.CanCreateNewWindow(new PinnedItem{Target="C:/apps/code.exe"})&&LaunchService.CanCreateNewWindow(new PinnedItem{Target="C:/apps/msedge.exe"})&&!LaunchService.CanCreateNewWindow(new PinnedItem{Target="C:/apps/unknown-single.exe"}),"new-window actions appear only for known supported commands");
             var settings=new DockSettings{Theme=DockTheme.Dark,Animations=true,AutoHide=false,HideOnDesktop=false,ShowRecentApps=true};settings.Pins.Clear();
             var pin=new PinnedItem{Name="Preview test app",Target=Environment.ProcessPath!,ExecutablePath=Environment.ProcessPath!};settings.Pins.Add(pin);settings.Pins.Add(new PinnedItem{Name="ChatGPT",Target=Environment.ProcessPath!,ExecutablePath=Environment.ProcessPath!});
             var model=new DockViewModel(settings,new SettingsService(Path.Combine(directory,"data")),icons);model.Items.Add(new DockItem(new PinnedItem{Name="Recent test",Target=Environment.ProcessPath!,ExecutablePath=Environment.ProcessPath!},false));tracker=new WindowTracker(app.Dispatcher);dock=new DockWindow(model,tracker);dock.Show();await Task.Delay(1500);((DispatcherTimer)Field(dock,"_edgeTimer")!).Stop();((DispatcherTimer)Field(dock,"_glassTimer")!).Stop();
             var strip=(Panel)Field(dock,"_strip")!;var separator=typeof(DockSurface).Assembly.GetType("DockForWindows.Views.DockStrip")!.GetMethod("GetIsSeparator",BindingFlags.Public|BindingFlags.Static)!;
-            Check(strip.Children.Cast<UIElement>().Count(e=>(bool)separator.Invoke(null,new object[]{e})!)==2,"separators split pinned/recent and recent/recycle sections");
+            Check(strip.Children.Cast<UIElement>().Count(e=>(bool)separator.Invoke(null,new object[]{e})!)==3,"separators split launchpad, pinned/recent and recent/recycle sections");
             var tile=strip.Children.Cast<UIElement>().First(e=>e.GetType().Name=="DockTile");var item=(DockItem)Field(tile,"<Item>k__BackingField")!;
             windows=Enumerable.Range(0,3).Select(i=>new Window{ShowInTaskbar=false,WindowStyle=WindowStyle.ToolWindow,Title="Preview source "+(i+1),Width=420,Height=280,Left=50+i*45,Top=140+i*35,Background=i==0?Brushes.OrangeRed:i==1?Brushes.Teal:Brushes.SlateBlue,Content=new TextBlock{Text="Window "+(i+1),FontSize=36,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}}).ToArray();foreach(var window in windows)window.Show();await Task.Delay(300);
             item.Windows=windows.Select(w=>new TrackedWindow(new WindowInteropHelper(w).Handle,(uint)Environment.ProcessId,w.Title,Environment.ProcessPath!)).ToArray();var first=item.Windows[0];WindowTracker.Activate(first);await Task.Delay(120);
@@ -68,11 +68,24 @@ internal static class DockInteractionChecks
             var watcher=Field(dock,"_outsideClicks")!;Check((bool)watcher.GetType().GetProperty("Active",F)!.GetValue(watcher)!,"outside-click hook exists only while a popup is open");
             var outsidePoint=windows[0].PointToScreen(new Point(30,60));SetCursorPos((int)outsidePoint.X,(int)outsidePoint.Y);mouse_event(2,0,0,0,0);mouse_event(4,0,0,0,0);await Task.Delay(250);Check(!menu.IsOpen&&Field(dock,"_outsideClicks") is null,"clicking outside on another window closes menu and releases hook");
             int closed=0;var stackType=typeof(DockSurface).Assembly.GetType("DockForWindows.Views.WindowPreviewStack")!;stack=Activator.CreateInstance(stackType,F,null,new object[]{dock,tile,DockEdge.Bottom,(Action)(()=>closed++)},null)!;Call(stack,"Show",item.Windows);await Task.Delay(300);
-            var cards=((IEnumerable)Field(stack,"_cards")!).Cast<Window>().ToArray();Check(cards.Length==3&&cards.All(c=>c.IsVisible),"hover stack displays three separate preview cards");
+            var popup=(Window)Field(stack,"_popup")!;
+            var cards=((IEnumerable)Field(stack,"_cards")!).Cast<FrameworkElement>().ToArray();
+            Check(cards.Length==Math.Min(3,(int)Field(stack,"_capacity")!)&&cards.All(c=>Window.GetWindow(c)==popup&&c.IsVisible),"window previews share one popup");
+            for(int i=1;i<cards.Length;i++)Check(cards[i].PointToScreen(new Point()).X>=cards[i-1].PointToScreen(new Point(cards[i-1].ActualWidth,0)).X-1,"preview cards are arranged side by side");
             Check(cards.All(c=>(nint)Field(c,"_thumbnail")! !=0),"all preview cards have live native DWM thumbnails");
-            nint region=CreateRectRgn(0,0,0,0);try{Check(GetWindowRgn(new WindowInteropHelper(cards[0]).Handle,region)>0&&!PtInRegion(region,1,1),"preview cards use actual rounded native clipping");}finally{DeleteObject(region);}
-            Call(stack,"Scroll",-120);Check((int)stackType.GetProperty("SelectedIndex",F)!.GetValue(stack)! ==1,"wheel down advances the front preview");Call(stack,"Scroll",120);Check((int)stackType.GetProperty("SelectedIndex",F)!.GetValue(stack)! ==0,"wheel up restores the previous preview");
-            Capture(cards[0],Path.Combine(directory,"preview-stack.png"));var handles=cards.Select(c=>(nint)Field(c,"_thumbnail")!).ToArray();((IDisposable)stack).Dispose();Check(closed==1&&cards.All(c=>!c.IsVisible)&&handles.All(h=>DwmQueryThumbnailSourceSize(h,out _) <0),"closing stack releases every DWM thumbnail and preview window");stack=null;
+            nint region=CreateRectRgn(0,0,0,0);try{Check(GetWindowRgn(new WindowInteropHelper(popup).Handle,region)>0&&!PtInRegion(region,1,1),"popup uses rounded native clipping");}finally{DeleteObject(region);}
+            Capture(popup,Path.Combine(directory,"preview-stack.png"));
+            var handles=cards.Select(c=>(nint)Field(c,"_thumbnail")!).ToArray();
+            int capacity=(int)Field(stack,"_capacity")!;
+            var overflow=Enumerable.Range(0,capacity+1).Select(i=>item.Windows[i%item.Windows.Count]).ToList();
+            Call(stack,"Update",overflow);Call(stack,"Scroll",-120);Check((int)stackType.GetProperty("SelectedIndex",F)!.GetValue(stack)! ==capacity,"wheel down exposes overflow previews");Call(stack,"Scroll",120);Check((int)stackType.GetProperty("SelectedIndex",F)!.GetValue(stack)! ==0,"wheel up restores the first page");
+            Call(stack,"Update",item.Windows.Take(1).ToList());
+            var single=((IEnumerable)Field(stack,"_cards")!).Cast<FrameworkElement>().Single();
+            Check(single.IsVisible&&popup.IsVisible,"a single running window also has a preview");
+            var lastHandle=(nint)Field(single,"_thumbnail")!;
+            var closeButton=(Button)Field(single,"_close")!;closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(200);
+            Check(!windows[0].IsVisible&&windows.Skip(1).All(w=>w.IsVisible),"the preview close button closes only its source window");
+            ((IDisposable)stack).Dispose();Check(closed==1&&!popup.IsVisible&&handles.Append(lastHandle).All(h=>DwmQueryThumbnailSourceSize(h,out _) <0),"closing the popup releases all native thumbnails");stack=null;
             result=0;
         }catch(Exception e){Console.Error.WriteLine(e);}finally{(stack as IDisposable)?.Dispose();foreach(var w in windows)w.Close();dock?.Close();tracker?.Dispose();SetCursorPos(cursor.X,cursor.Y);app.Shutdown(result);}};app.Run();return result;
     }

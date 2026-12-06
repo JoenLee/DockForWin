@@ -11,6 +11,7 @@ internal sealed class LowLevelMouseHook : IDisposable
 {
     // Runs on the hook thread. Return true to swallow the event; keep it short and thread-safe.
     public delegate bool Handler(int message, int x, int y);
+    public delegate bool TimedHandler(int message, int x, int y, uint timestamp);
 
     private delegate nint HookProc(int code, nint message, nint data);
     [StructLayout(LayoutKind.Sequential)] private struct MouseData { public int X, Y; public uint Data, Flags, Time; public nuint Extra; }
@@ -25,7 +26,7 @@ internal sealed class LowLevelMouseHook : IDisposable
     private const int MouseLowLevel = 14;
     private const uint Quit = 0x0012;
 
-    private readonly Handler _handler;
+    private readonly TimedHandler _handler;
     private readonly HookProc _callback;
     private readonly Thread _thread;
     private nint _hook;
@@ -34,7 +35,9 @@ internal sealed class LowLevelMouseHook : IDisposable
 
     public bool Active => _hook != 0 && !_disposed;
 
-    public LowLevelMouseHook(Handler handler, string name)
+    public LowLevelMouseHook(Handler handler, string name):this((message,x,y,_)=>handler(message,x,y),name) { }
+
+    public LowLevelMouseHook(TimedHandler handler, string name)
     {
         _handler = handler; _callback = Callback;
         // Not disposed here: if the wait times out the hook thread may still signal it later.
@@ -60,7 +63,7 @@ internal sealed class LowLevelMouseHook : IDisposable
         if (code >= 0 && !_disposed)
         {
             var mouse = Marshal.PtrToStructure<MouseData>(data);
-            try { if (_handler((int)message, mouse.X, mouse.Y)) return 1; }
+            try { if (_handler((int)message, mouse.X, mouse.Y, mouse.Time)) return 1; }
             catch { /* an exception must never cross the hook boundary */ }
         }
         return CallNextHookEx(_hook, code, message, data);
@@ -71,6 +74,6 @@ internal sealed class LowLevelMouseHook : IDisposable
         if (_disposed) return;
         _disposed = true;
         if (_threadId != 0) PostThreadMessage(_threadId, Quit, 0, 0);
-        if (Thread.CurrentThread != _thread) _thread.Join(TimeSpan.FromSeconds(1));
+        // Another hook can be waiting on this UI thread; Run releases the hook after WM_QUIT without blocking it.
     }
 }

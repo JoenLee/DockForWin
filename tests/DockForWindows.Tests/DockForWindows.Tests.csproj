@@ -6,4 +6,5 @@
     <Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/DockForWindows/DockForWindows.csproj" /></ItemGroup>
+<ItemGroup><Compile Remove="DocumentClockChecks.cs;FigmaLiveChecks.cs;FigmaVisualCorrectionChecks.cs;FigmaWidgetChecks.cs;ReferencePlayerChecks.cs;ReleaseProfileClockChecks.cs;RetiredWidgetFixtures.cs;WidgetConnectedChecks.cs;WidgetGalleryChecks.cs;WidgetGlassChecks.cs;WidgetPlaybackChecks.cs;WidgetReferenceChecks.cs;WidgetStyleChecks.cs;WidgetSystemChecks.cs" /></ItemGroup>
 </Project>

@@ -7,25 +7,21 @@ using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using DockForWindows.Models;
+using DockForWindows.Services;
 
 namespace DockForWindows.Views;
 
 internal sealed partial class SettingsWindow
 {
-    // 通用 › 偏好: 开机自启 and 窗口外观 are single controls, so they sit on the 通用 page itself. Each one drives the
-    // detailed control with the same meaning, so the draft is written (and saved) exactly once.
+    // Each parameter has one editor, shown directly on its owning tab.
     protected override void BuildGeneralPreferences(Panel group)
     {
-        var startup = new CheckBox { Content = LocalizedText.Get("开机自启（保存后生效）"), IsChecked = _draft.StartWithWindows };
-        System.Windows.Automation.AutomationProperties.SetAutomationId(startup, "general-startup"); System.Windows.Automation.AutomationProperties.SetName(startup, LocalizedText.Get("开机自启"));
-        void Startup() { if (!_ready || _updating) return; if (Setting<CheckBox>("start-with-windows") is { } detail) detail.IsChecked = startup.IsChecked; }
-        startup.Checked += (_, _) => Startup(); startup.Unchecked += (_, _) => Startup();
-        AddRow(group, startup);
-        var theme = Segmented(new[] { LocalizedText.Get("跟随系统"), LocalizedText.Get("浅色"), LocalizedText.Get("深色") }, (int)_draft.InterfaceTheme);
-        System.Windows.Automation.AutomationProperties.SetAutomationId(theme, "general-interface-theme"); System.Windows.Automation.AutomationProperties.SetName(theme, LocalizedText.Get("窗口外观"));
-        theme.SelectionChanged += (_, _) => { if (!_ready || _updating || theme.SelectedIndex < 0) return; if (Setting<ComboBox>("interface-theme") is { } detail) detail.SelectedIndex = theme.SelectedIndex; };
-        AddRow(group, LabeledRow(LocalizedText.Get("窗口外观"), theme));
-        _overviewRefresh.Add(()=>theme.SelectedIndex=(int)_draft.InterfaceTheme);
+        foreach(string key in new[]{"system","interface"}){
+            var section=_settingsSections.Single(s=>ReferenceEquals(s.Parent,_settingsPages[key].Content));
+            section.Parent.Children.Remove(section.Outer);group.Children.Add(section.Outer);
+        }
+        var appearanceSection=_settingsSections.Single(s=>ReferenceEquals(s.Parent,_settingsPages["interface"].Content));
+        var appearanceRows=(StackPanel)((Border)appearanceSection.Outer.Children[1]).Child;
         var accents=new System.Windows.Controls.Primitives.UniformGrid{Columns=3,Margin=new Thickness(0,9,0,3)};
         System.Windows.Automation.AutomationProperties.SetAutomationId(accents,"general-accent-grid");
         var customEdit=new TextBox{Text=_draft.InterfaceAccent,Width=96,MaxLength=7,FontSize=12.5,CharacterCasing=CharacterCasing.Upper};
@@ -58,11 +54,14 @@ internal sealed partial class SettingsWindow
         var field=new StackPanel{Width=360};field.Children.Add(accents);field.Children.Add(customRow);
         _overviewRefresh.Add(()=>customSwatch.Fill=DesignSystem.Brush(DesignSystem.Hex(_draft.InterfaceAccent)));customSwatch.Fill=DesignSystem.Brush(DesignSystem.Hex(_draft.InterfaceAccent));
         customEdit.TextChanged+=(_,_)=>{if(!_ready||_updating)return;if(ThemeAppearance.TryColor(customEdit.Text,out var hex))ApplyAccent(hex);ValidateColors();};
-        AddRow(group,LabeledRow(LocalizedText.Get("主题色"),field));
+        AddRow(appearanceRows,LabeledRow(LocalizedText.Get("主题色"),field));
         var language = new ComboBox { ItemsSource = new[] { LocalizedText.Get("简体中文"), "English" }, SelectedIndex = _draft.Language == "en-US" ? 1 : 0, MinWidth = 160 };
         System.Windows.Automation.AutomationProperties.SetAutomationId(language,"general-language");
         language.SelectionChanged += (_,_) => { if(language.SelectedIndex >= 0) { _draft.Language=language.SelectedIndex==1?"en-US":"zh-CN"; QueuePreview(); } };
-        AddRow(group,LabeledRow(LocalizedText.Get("语言（保存后重启生效）"),language));
+        AddRow(appearanceRows,LabeledRow(LocalizedText.Get("语言（保存后重启生效）"),language));
+        foreach(var control in WalkSettings(_settingsPages["interface"])){
+            string id=System.Windows.Automation.AutomationProperties.GetAutomationId(control);if(id.Length>0)_controlRoutes[id]="interface";
+        }
     }
 
     // The dashboard hero shows the user's own pinned apps in a dock of the current material, floating on the

@@ -9,18 +9,20 @@ namespace DockForWindows.Views;
 // State is per pane/dot so mixed light and dark areas retain local contrast.
 public sealed class AdaptiveGlassAppearance
 {
+    [ThreadStatic] private static byte[]? _samplePixel;
     private bool _initialized;
     private double _target = .5, _lastSample = double.NegativeInfinity, _lastFrame;
     public double Luminance { get; private set; } = .5;
-    public void Observe(BitmapSource source, Int32Rect region, double seconds)
+    public void Observe(BitmapSource source, Int32Rect region, double seconds, bool synchronize = false)
     {
-        if (!_initialized || seconds - _lastSample >= .1)
+        if (synchronize || !_initialized || seconds - _lastSample >= .1)
         {
             _target = SampleLuminance(source, region);
             _lastSample = seconds;
         }
         double elapsed = _initialized ? Math.Clamp(seconds - _lastFrame, 0, .1) : 0;
-        Advance(_target, elapsed);
+        if (synchronize) { Luminance = _target; _initialized = true; }
+        else Advance(_target, elapsed);
         _lastFrame = seconds;
     }
     public void Advance(double target, double elapsedSeconds)
@@ -51,7 +53,7 @@ public sealed class AdaptiveGlassAppearance
         int right = (int)Math.Clamp((long)region.X + region.Width, left, source.PixelWidth);
         int bottom = (int)Math.Clamp((long)region.Y + region.Height, top, source.PixelHeight);
         if (right <= left || bottom <= top) return .5;
-        var pixel = new byte[4]; double sum = 0; int count = 0;
+        var pixel = _samplePixel ??= new byte[4]; double sum = 0; int count = 0;
         for (int row = 0; row < 3; row++) for (int column = 0; column < 8; column++)
         {
             int x = left + Math.Min(right - left - 1, (int)((column + .5) * (right - left) / 8));

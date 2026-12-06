@@ -30,7 +30,7 @@ internal sealed class SettingsPageHost:Grid
     }
     internal double HeaderInset;
     private readonly HashSet<FrameworkElement> _prepared=new();
-    private void Prepare(FrameworkElement page){if(!_prepared.Add(page))return;if(page is ScrollViewer {Content:FrameworkElement body}){var margin=body.Margin;body.Margin=new Thickness(margin.Left,margin.Top+HeaderInset,margin.Right,margin.Bottom);TrimTrailingSpace(body);}}
+    private void Prepare(FrameworkElement page){if(!_prepared.Add(page))return;if(page is ScrollViewer {Content:FrameworkElement body}){var margin=body.Margin;body.Margin=new Thickness(0,margin.Top+HeaderInset,margin.Right,margin.Bottom);TrimTrailingSpace(body);}}
     // The space after a page's last group is its own margin plus the page's bottom inset (26 + 28 DIP); stacked, it
     // alone pushed pages that otherwise fit the default window into scrolling. Keep one modest inset instead.
     internal const double PageEndInset=20;
@@ -64,7 +64,7 @@ internal sealed class SettingsPageHost:Grid
     private void Show(int direction,bool detail)
     {
         var route=_routes[CurrentKey];var next=route.Page??=route.Build();Prepare(next);
-        if(next is ScrollViewer scroll)SettingsScrollMotion.Attach(scroll,()=>MotionEnabled?.Invoke()??true);
+        if(next is ScrollViewer scroll)SettingsScrollMotion.Attach(scroll,()=>MotionEnabled?.Invoke()??true,HeaderInset);
         if(next.RenderTransform is not TranslateTransform)next.RenderTransform=new TranslateTransform();
         bool focus=Children.OfType<FrameworkElement>().Any(p=>p.IsKeyboardFocusWithin);
         if(!Children.Contains(next))Children.Add(next);

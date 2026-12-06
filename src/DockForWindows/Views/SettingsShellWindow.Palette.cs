@@ -47,13 +47,22 @@ internal partial class SettingsShellWindow
         Set("SettingsTertiary", p.Dark ? DesignSystem.Hex("#7C7C82") : p.TertiaryLabel);
         if (p.Dark) { Set("SettingsTrack", DesignSystem.Hex("#29FFFFFF")); Set("SettingsSwitchOff", DesignSystem.Hex("#38FFFFFF")); Set("SettingsHover", DesignSystem.Hex("#14FFFFFF")); Set("SettingsPressed", DesignSystem.Hex("#24FFFFFF")); }
         Set("SettingsControlFill", p.Dark ? DesignSystem.Hex("#3A3A3E") : DesignSystem.Hex("#FFFFFF"));
-        Resources["SettingsWidgetPreviewLighting"] = p.Dark || SystemParameters.HighContrast ? 0d : 1d;
         Resources["SettingsControlSheen"] = Brushes.Transparent;
         Resources["SettingsControlShadowOpacity"] = p.Dark ? .3 : .07;
         Set("SettingsRaised", p.Dark ? DesignSystem.Hex("#30353E") : Colors.White);
         Set("SettingsRaisedEdge", p.Dark ? DesignSystem.Hex("#14FFFFFF") : DesignSystem.Hex("#0F0A1A33"));
         Set("SettingsDanger", p.Dark ? DesignSystem.Hex("#FF6B66") : DesignSystem.Hex("#C9302C"));
         ApplyGlassPalette(p);
+        // Compact shell and content cards follow the reference; control tokens stay unchanged.
+        Set("SettingsCanvas", DesignSystem.Hex(p.Dark ? "#1C1C1E" : "#EFEFEF"));
+        Set("SettingsCard", DesignSystem.Hex(p.Dark ? "#2A2A2D" : "#FFFFFF"));
+        Resources["SettingsGroupEdge"] = Brushes.Transparent;
+        Set("SettingsRailButton", DesignSystem.Hex(p.Dark ? "#2A2A2D" : "#FFFFFF"));
+        Set("SettingsNavInk", p.Label);
+        Set("SettingsNavPanel", DesignSystem.Hex(p.Dark ? "#2A2A2D" : "#FFFFFF"));
+        Set("SettingsNavSelection", DesignSystem.Hex(p.Dark ? "#454549" : "#E4E4E7"));
+        Set("SettingsRailGlass", DesignSystem.Hex(p.Dark ? "#402A2C30" : "#40FFFFFF"));
+        Set("SettingsRailEdge", DesignSystem.Hex(p.Dark ? "#66FFFFFF" : "#B3FFFFFF"));
         if (SystemParameters.HighContrast)
         {
             foreach (var key in new[] { "SettingsInk", "SettingsMuted", "SettingsTertiary", "SettingsSidebarInk", "SettingsSidebarSelectionInk" }) Resources[key] = SystemColors.WindowTextBrush;

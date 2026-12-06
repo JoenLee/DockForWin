@@ -3,91 +3,403 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Diagnostics;
 using DockForWindows.Models;
 using DockForWindows.Services;
-using Forms=System.Windows.Forms;
+using Forms = System.Windows.Forms;
+
 namespace DockForWindows.Views;
-// Three small native-composited cards; no screenshots, readback buffers or capture timers.
-internal sealed class WindowPreviewStack:IDisposable
+
+internal sealed class WindowPreviewStack : IDisposable
 {
-    private readonly DockWindow _owner;private readonly FrameworkElement _anchor;private readonly DockEdge _edge;private readonly Action _closed;
-    private readonly List<PreviewCard> _cards=new();private TrackedWindow[] _windows=Array.Empty<TrackedWindow>();private int _index;private bool _disposed;
-    internal bool IsOpen=>!_disposed&&_cards.Any(c=>c.IsVisible);
-    internal bool PointerInside=>Contains(new Point(Forms.Cursor.Position.X,Forms.Cursor.Position.Y));
-    internal int SelectedIndex=>_index;internal int WindowCount=>_windows.Length;
-    internal WindowPreviewStack(DockWindow owner,FrameworkElement anchor,DockEdge edge,Action closed){_owner=owner;_anchor=anchor;_edge=edge;_closed=closed;}
-    internal void Show(IReadOnlyList<TrackedWindow> windows){_windows=windows.Where(w=>NativeMethods.IsWindow(w.Handle)).ToArray();if(_windows.Length<2){Dispose();return;}Render();}
+    private readonly DockWindow _owner;
+    private readonly FrameworkElement _anchor;
+    private readonly DockEdge _edge;
+    private readonly Action _closed;
+    private readonly Window _popup;
+    private readonly DockPopupGlass _glass;
+    private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _navigation = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _range = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly List<PreviewCard> _cards = new();
+    private TrackedWindow[] _windows = Array.Empty<TrackedWindow>();
+    private nint _handle;
+    private int _index, _capacity;
+    private bool _disposed;
+    private long _nextResizeCheck;
+    private readonly DispatcherTimer _fade = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly DispatcherTimer _fadeDeadline = new() { Interval = TimeSpan.FromMilliseconds(90) };
+    private long _fadeStart;
+    private byte _thumbOpacity;
+    private Rect? _placementAnchor;
+    internal bool IsOpen => !_disposed && _popup.IsVisible;
+    internal bool PointerInside => NativeMethods.GetCursorPos(out var p) && Contains(new Point(p.X, p.Y));
+    internal int SelectedIndex => _index;
+    internal int WindowCount => _windows.Length;
+
+    internal WindowPreviewStack(DockWindow owner, FrameworkElement anchor, DockEdge edge, Action closed)
+    {
+        _owner = owner; _anchor = anchor; _edge = edge; _closed = closed;
+        var palette = owner.PreviewPalette;
+        _popup = new Window { Owner = owner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false, ShowActivated = false, Topmost = true, WindowStartupLocation = WindowStartupLocation.Manual,
+            AllowsTransparency = true, Opacity = 0, Left = -32000, Top = -32000, Width = 1, Height = 1, Background = Brushes.Transparent,
+            Foreground = palette.Text, Title = LocalizedText.Get("Dock 窗口预览"), UseLayoutRounding = true };
+        _glass = owner.CreatePreviewGlass(_popup);
+        _glass.Surface.Radius = Math.Min(12, _glass.Surface.Radius);
+        _glass.Surface.Effect = null;
+        _glass.Surface.Fill = palette.Surface;
+        _glass.FirstFrameReady += Reveal;
+        _glass.BackdropUpdated += UpdateContrast;
+        _fade.Tick += FadeTick;
+        _fadeDeadline.Interval = TimeSpan.FromMilliseconds(180);
+        _fadeDeadline.Tick += (_, _) => Reveal();
+        var root = new Grid();
+        root.Children.Add(_glass.Surface);
+        var content = new DockPanel { Margin = new Thickness(5), LastChildFill = true };
+        DockPanel.SetDock(_navigation, Dock.Bottom);
+        _navigation.Children.Add(PageButton("‹", 120));
+        _navigation.Children.Add(_range);
+        _navigation.Children.Add(PageButton("›", -120));
+        content.Children.Add(_navigation);
+        content.Children.Add(_row);
+        root.Children.Add(content);
+        _popup.Content = root;
+        _popup.MouseWheel += (_, e) => { Scroll(e.Delta); e.Handled = true; };
+        _popup.SourceInitialized += (_, _) =>
+        {
+            var source = (HwndSource)PresentationSource.FromVisual(_popup);
+            _handle = source.Handle;
+            long style = (long)NativeMethods.GetWindowLongPtr(_handle, -20);
+            SetWindowLongPtr(_handle, -20, new nint(style | 0x08000000 | 0x80));
+            source.AddHook((nint h, int m, nint w, nint l, ref bool handled) =>
+            {
+                if (m != 0x0021) return 0;
+                handled = true;
+                return 3; // MA_NOACTIVATE
+            });
+        };
+        _popup.Closed += (_, _) => Release();
+    }
+
+    private void UpdateContrast()
+    {
+        double now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        foreach (var card in _cards) card.UpdateContrast(now);
+    }
+    private void Reveal()
+    {
+        if (_disposed || _popup.Opacity > 0) return;
+        _fadeDeadline.Stop();
+        _popup.Opacity = 1;
+        _fadeStart = Stopwatch.GetTimestamp();
+        _fade.Start();
+    }
+
+    private void FadeTick(object? sender, EventArgs e)
+    {
+        double progress = Math.Clamp((Stopwatch.GetTimestamp() - _fadeStart) / (double)Stopwatch.Frequency / .14, 0, 1);
+        _thumbOpacity = (byte)Math.Round(255 * (1 - Math.Pow(1 - progress, 3)));
+        foreach (var card in _cards) card.UpdateThumbnail();
+        UpdateContrast();
+        if (progress >= 1) _fade.Stop();
+    }
+
+    private Button PageButton(string text, int delta)
+    {
+        var button = new Button { Content = text, Width = 32, Height = 24, Focusable = false, Foreground = _owner.PreviewPalette.Text,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(), Cursor = Cursors.Hand };
+        AutomationProperties.SetName(button, delta > 0 ? LocalizedText.Get("上一页") : LocalizedText.Get("下一页"));
+        button.Click += (_, _) => Scroll(delta);
+        return button;
+    }
+
+    internal void Show(IReadOnlyList<TrackedWindow> windows) => Update(windows);
     internal void Update(IReadOnlyList<TrackedWindow> windows)
     {
-        if(_disposed)return;var next=windows.Where(w=>NativeMethods.IsWindow(w.Handle)).ToArray();if(next.Length<2){Dispose();return;}
-        if(next.Select(w=>(w.Handle,w.Title)).SequenceEqual(_windows.Select(w=>(w.Handle,w.Title))))return;
-        nint selected=_windows[_index].Handle;_windows=next;_index=Math.Max(0,Array.FindIndex(next,w=>w.Handle==selected));Render();
+        if (_disposed) return;
+        if (_windows.Length != 0 && windows.Count == _windows.Length && windows.SequenceEqual(_windows))
+        {
+            if (Environment.TickCount64 < _nextResizeCheck) return;
+            _nextResizeCheck = Environment.TickCount64 + 500;
+            if (_windows.All(w => NativeMethods.IsWindow(w.Handle)))
+            {
+                Place();
+                return;
+            }
+        }
+        var oldFirst = _windows.Length == 0 ? 0 : _windows[_index].Handle;
+        _windows = windows.Where(w => NativeMethods.IsWindow(w.Handle) && NativeMethods.IsWindowVisible(w.Handle)).ToArray();
+        if (_windows.Length == 0) { Dispose(); return; }
+        _index = Math.Max(0, Array.FindIndex(_windows, w => w.Handle == oldFirst));
+        Place();
     }
-    internal void Scroll(int delta){if(_disposed||delta==0||_windows.Length==0)return;_index=(_index+(delta>0?-1:1)+_windows.Length)%_windows.Length;Render();}
-    internal bool Contains(Point point)=>_cards.Any(c=>c.Contains(point));
-    private void Render()
+
+    internal void Scroll(int delta)
     {
-        int count=Math.Min(3,_windows.Length);while(_cards.Count<count)_cards.Add(new PreviewCard(this,_owner));
-        while(_cards.Count>count){_cards[^1].Close();_cards.RemoveAt(_cards.Count-1);}
-        var a=_anchor.PointToScreen(new Point());var b=_anchor.PointToScreen(new Point(_anchor.ActualWidth,_anchor.ActualHeight));
-        var screen=Forms.Screen.FromPoint(new System.Drawing.Point((int)((a.X+b.X)/2),(int)((a.Y+b.Y)/2))).WorkingArea;
-        double dpi=VisualTreeHelper.GetDpi(_anchor).DpiScaleX;int w=(int)Math.Round(260*dpi),h=(int)Math.Round(178*dpi),gap=(int)Math.Round(12*dpi),step=(int)Math.Round(10*dpi);
-        double x=_edge==DockEdge.Left?b.X+gap:_edge==DockEdge.Right?a.X-w-gap:(a.X+b.X-w)/2;
-        double y=_edge==DockEdge.Bottom?a.Y-h-gap:(a.Y+b.Y-h)/2;
-        x=Math.Clamp(x,screen.Left+gap,Math.Max(screen.Left+gap,screen.Right-w-gap-step*(count-1)));
-        y=Math.Clamp(y,screen.Top+gap+step*(count-1),Math.Max(screen.Top+gap+step*(count-1),screen.Bottom-h-gap));
-        for(int i=count-1;i>=0;i--){var card=_cards[i];if(!card.IsVisible)card.Show();card.Position((int)x+i*step,(int)y-i*step,w,h);card.Bind(_windows[(_index+i)%_windows.Length],(_index+i)%_windows.Length+1,_windows.Length,i);}
+        if (_disposed || delta == 0 || _windows.Length <= _capacity) return;
+        _index += delta > 0 ? -_capacity : _capacity;
+        if (_index < 0) _index = (_windows.Length - 1) / _capacity * _capacity;
+        if (_index >= _windows.Length) _index = 0;
+        Place();
     }
-    private void Activate(TrackedWindow window){Dispose();_owner.ActivateTrackedWindow(window);}
-    public void Dispose(){if(_disposed)return;_disposed=true;foreach(var card in _cards)card.Close();_cards.Clear();_windows=Array.Empty<TrackedWindow>();_closed();}
-    private sealed class PreviewCard:Window
+
+    internal bool Contains(Point point) => IsOpen && NativeMethods.GetWindowRect(_handle, out var r) &&
+        point.X >= r.Left && point.X < r.Right && point.Y >= r.Top && point.Y < r.Bottom;
+
+    internal static double ImageWidth(double aspect, double imageHeight) =>
+        Math.Clamp(imageHeight * Math.Max(.01, aspect), 150 * imageHeight / 124, 228 * imageHeight / 124);
+
+    private void Place()
     {
-        [StructLayout(LayoutKind.Sequential)]private struct RectI{public int Left,Top,Right,Bottom;}
-        [StructLayout(LayoutKind.Sequential)]private struct SizeI{public int Width,Height;}
-        [StructLayout(LayoutKind.Sequential)]private struct ThumbnailProperties{public uint Flags;public RectI Destination,Source;public byte Opacity;[MarshalAs(UnmanagedType.Bool)]public bool Visible;[MarshalAs(UnmanagedType.Bool)]public bool ClientOnly;}
-        [DllImport("dwmapi.dll")]private static extern int DwmRegisterThumbnail(nint destination,nint source,out nint thumbnail);
-        [DllImport("dwmapi.dll")]private static extern int DwmUnregisterThumbnail(nint thumbnail);
-        [DllImport("dwmapi.dll")]private static extern int DwmQueryThumbnailSourceSize(nint thumbnail,out SizeI size);
-        [DllImport("dwmapi.dll")]private static extern int DwmUpdateThumbnailProperties(nint thumbnail,ref ThumbnailProperties properties);
-        [DllImport("user32.dll")]private static extern bool GetClientRect(nint window,out RectI rectangle);
-        [DllImport("gdi32.dll")]private static extern nint CreateRoundRectRgn(int left,int top,int right,int bottom,int width,int height);
-        [DllImport("user32.dll")]private static extern int SetWindowRgn(nint window,nint region,bool redraw);
-        [DllImport("gdi32.dll")]private static extern bool DeleteObject(nint region);
-        [DllImport("user32.dll",EntryPoint="SetWindowLongPtrW")]private static extern nint SetLong(nint window,int index,nint value);
-        private nint _handle,_thumbnail,_source;private readonly TextBlock _title=new(){FontSize=11,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(10,0,10,0),VerticalAlignment=VerticalAlignment.Center,Foreground=Brushes.White};
-        private readonly TextBlock _fallback=new(){Text=LocalizedText.Get("无法获取预览 · 点击切换窗口"),Foreground=Brushes.LightGray,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        private readonly WindowPreviewStack _stack;private TrackedWindow? _window;private int _depth;
-        internal PreviewCard(WindowPreviewStack stack,DockWindow owner)
+        if (PresentationSource.FromVisual(_anchor) is null) { Dispose(); return; }
+        var anchor = _placementAnchor ??= new Rect(_anchor.PointToScreen(new Point()),
+            _anchor.PointToScreen(new Point(_anchor.ActualWidth, _anchor.ActualHeight)));
+        var a = anchor.TopLeft;
+        var b = anchor.BottomRight;
+        var area = Forms.Screen.FromPoint(new System.Drawing.Point((int)((a.X+b.X)/2), (int)((a.Y+b.Y)/2))).WorkingArea;
+        var dpi = VisualTreeHelper.GetDpi(_anchor);
+        bool vertical = _edge != DockEdge.Bottom;
+        double gap = 16 * dpi.DpiScaleX, maxWidth = area.Width - 2 * gap;
+        if (_edge == DockEdge.Left) maxWidth = area.Right - b.X - 2 * gap;
+        if (_edge == DockEdge.Right) maxWidth = a.X - area.Left - 2 * gap;
+        double maxHeight = area.Height - 2 * gap;
+        double span = Math.Max(1, (vertical ? maxHeight / dpi.DpiScaleY : maxWidth / dpi.DpiScaleX) - 10);
+        _capacity = Math.Max(1, (int)((span + 4) / (vertical ? 160 : 162)));
+        if (_windows.Length <= _capacity) _index = 0;
+        int count = Math.Min(_capacity, _windows.Length - _index);
+        if (!_popup.IsVisible) _popup.Show();
+        _row.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
+        while (_cards.Count < count)
         {
-            _stack=stack;Owner=owner;Width=260;Height=178;Left=Top=-20000;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;ShowInTaskbar=false;ShowActivated=false;Topmost=true;Background=new SolidColorBrush(Color.FromRgb(34,39,43));Title=LocalizedText.Get("Dock 窗口预览");
-            var grid=new Grid();grid.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});grid.RowDefinitions.Add(new(){Height=new GridLength(30)});grid.Children.Add(_fallback);Grid.SetRow(_title,1);grid.Children.Add(_title);Content=grid;
-            SourceInitialized+=(_,_)=>{_handle=new WindowInteropHelper(this).Handle;long style=(long)NativeMethods.GetWindowLongPtr(_handle,-20);SetLong(_handle,-20,new nint(style|0x08000000|0x80));((HwndSource)PresentationSource.FromVisual(this)).AddHook((nint h,int m,nint w,nint l,ref bool handled)=>{if(m==0x0021){handled=true;return 3;}return 0;});};
-            SizeChanged+=(_,_)=>UpdateThumbnail();MouseWheel+=(_,e)=>{_stack.Scroll(e.Delta);e.Handled=true;};MouseLeftButtonUp+=(_,e)=>{if(_window is {} window)_stack.Activate(window);e.Handled=true;};
-            Closed+=(_,_)=>ReleaseThumbnail();
+            var card = new PreviewCard(this);
+            _cards.Add(card); _row.Children.Add(card);
         }
-        internal bool Contains(Point point)=>IsVisible&&NativeMethods.GetWindowRect(_handle,out var r)&&point.X>=r.Left&&point.X<r.Right&&point.Y>=r.Top&&point.Y<r.Bottom;
-        internal void Position(int x,int y,int width,int height){NativeMethods.SetWindowPos(_handle,-1,x,y,width,height,0x10);UpdateThumbnail();}
-        internal void Bind(TrackedWindow window,int page,int total,int depth)
+        while (_cards.Count > count)
         {
-            _window=window;_depth=depth;_title.Text=$"{page}/{total}  {window.Title}";ToolTip=window.Title;
-            if(_source!=window.Handle){ReleaseThumbnail();_source=window.Handle;if(DwmRegisterThumbnail(_handle,_source,out _thumbnail)<0)_thumbnail=0;}
-            UpdateThumbnail();
+            var card = _cards[^1]; card.ReleaseThumbnail();
+            _cards.RemoveAt(_cards.Count-1); _row.Children.Remove(card);
         }
-        private void UpdateThumbnail()
+        for (int i = 0; i < count; i++) _cards[i].Bind(_windows[_index+i]);
+        double imageHeight = 124;
+        double CardWidth(int i, double h) => ImageWidth(_cards[i].Aspect, h) + 8;
+        double CardHeight(double h) => h + 21 + 8;
+        double TotalSpan(double h) => vertical ? count * CardHeight(h) + (count - 1) * 4 :
+            Enumerable.Range(0, count).Sum(i => CardWidth(i, h)) + (count - 1) * 4;
+        while (imageHeight > 48 && TotalSpan(imageHeight) > span) imageHeight -= 4;
+        while (count > 1 && TotalSpan(imageHeight) > span)
         {
-            if(_handle==0||!GetClientRect(_handle,out var client))return;double dpi=NativeMethods.GetDpiForWindow(_handle)/96d;
-            int w=client.Right,h=client.Bottom,radius=(int)Math.Round(28*dpi);if(w<=0||h<=0)return;
-            var region=CreateRoundRectRgn(0,0,w+1,h+1,radius,radius);if(region!=0&&SetWindowRgn(_handle,region,true)==0)DeleteObject(region);
-            if(_thumbnail==0||DwmQueryThumbnailSourceSize(_thumbnail,out var size)<0||size.Width<=0||size.Height<=0){_fallback.Visibility=Visibility.Visible;return;}
-            int pad=(int)Math.Round(4*dpi),availableH=Math.Max(1,h-(int)Math.Round(30*dpi)-pad*2);double scale=Math.Min((w-pad*2)/(double)size.Width,availableH/(double)size.Height);
-            int tw=(int)Math.Round(size.Width*scale),th=(int)Math.Round(size.Height*scale),left=(w-tw)/2,top=pad+(availableH-th)/2;
-            var p=new ThumbnailProperties{Flags=1|4|8|16,Destination=new(){Left=left,Top=top,Right=left+tw,Bottom=top+th},Opacity=(byte)(255-_depth*25),Visible=true,ClientOnly=false};
-            _fallback.Visibility=DwmUpdateThumbnailProperties(_thumbnail,ref p)>=0?Visibility.Collapsed:Visibility.Visible;
+            var card = _cards[^1]; card.ReleaseThumbnail();
+            _cards.RemoveAt(_cards.Count-1); _row.Children.Remove(card); count--;
         }
-        private void ReleaseThumbnail(){if(_thumbnail!=0){DwmUnregisterThumbnail(_thumbnail);_thumbnail=0;}_source=0;}
+        bool paged = _windows.Length > count;
+        _capacity = count;
+        double commonWidth = Enumerable.Range(0, count).Max(i => CardWidth(i, imageHeight));
+        double contentWidth = vertical ? commonWidth : TotalSpan(imageHeight);
+        double contentHeight = vertical ? TotalSpan(imageHeight) : CardHeight(imageHeight);
+        int width = Math.Max(1,(int)Math.Round((10 + contentWidth) * dpi.DpiScaleX));
+        int height = Math.Max(1,(int)Math.Round((10 + contentHeight + (paged ? 24 : 0)) * dpi.DpiScaleY));
+        double x = _edge switch { DockEdge.Left => b.X + gap, DockEdge.Right => a.X - gap - width, _ => (a.X + b.X - width)/2 };
+        double y = _edge == DockEdge.Bottom ? a.Y - gap - height : (a.Y + b.Y - height)/2;
+        x = Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right-width));
+        y = Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom-height));
+        NativeMethods.SetWindowPos(_handle, -1, (int)Math.Round(x), (int)Math.Round(y), width, height, 0x10);
+        _navigation.Visibility = paged ? Visibility.Visible : Visibility.Collapsed;
+        _range.Text = $"{_index+1}–{_index+count} / {_windows.Length}";
+        for (int i = 0; i < count; i++)
+        {
+            var card = _cards[i];
+            card.Width = vertical ? commonWidth : CardWidth(i, imageHeight);
+            card.Height = CardHeight(imageHeight);
+            card.Margin = vertical ? new Thickness(0, i == 0 ? 0 : 4, 0, 0) : new Thickness(i == 0 ? 0 : 4, 0, 0, 0);
+        }
+        _popup.UpdateLayout();
+        foreach (var card in _cards) card.UpdateThumbnail();
+        UpdateContrast();
+        _glass.Start();
+        if (_popup.Opacity == 0)
+            _fadeDeadline.Start();
     }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        Release();
+        _popup.Close();
+    }
+
+    private void Release()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _fade.Stop();
+        _fadeDeadline.Stop();
+        foreach (var card in _cards) card.ReleaseThumbnail();
+        _glass.Dispose();
+        _cards.Clear();
+        _closed();
+    }
+
+    private sealed class PreviewCard : Grid
+    {
+        private readonly WindowPreviewStack _stack;
+        private readonly TextBlock _title = new() { FontSize = 11, FontWeight = FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4,0,0,0) };
+        private readonly TextBlock _fallback = new() { Text = LocalizedText.Get("无法获取预览 · 点击切换窗口"), TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        private readonly Grid _picture = new();
+        private readonly Button _close;
+        private readonly SquircleBorder _highlight;
+        private readonly SolidColorBrush _hover;
+        private readonly SolidColorBrush _ink;
+        private readonly AdaptiveGlassAppearance _contrast = new();
+        private bool? _lightInk;
+        private TrackedWindow? _window, _pressed;
+        private nint _thumbnail;
+        private NativeMethods.WindowRect _lastDestination;
+        private NativeMethods.WindowRect _source;
+        private byte _lastOpacity;
+        internal double Aspect => _source.Bottom > _source.Top && _source.Right > _source.Left
+            ? (double)(_source.Right - _source.Left) / (_source.Bottom - _source.Top) : 16d / 9;
+
+        internal PreviewCard(WindowPreviewStack stack)
+        {
+            _stack = stack;
+            var palette = stack._owner.PreviewPalette;
+            Background = Brushes.Transparent;
+            Cursor = Cursors.Hand;
+            _ink = new SolidColorBrush(((SolidColorBrush)palette.Text).Color);
+            _title.Foreground = _fallback.Foreground = _ink;
+            _hover = new SolidColorBrush(_ink.Color) { Opacity = .14 };
+            _highlight = new SquircleBorder { Background = Brushes.Transparent, IsHitTestVisible = false };
+            Children.Add(_highlight);
+            SizeChanged += (_, _) => _highlight.CornerRadius = new CornerRadius(Math.Max(0, Math.Min(ActualWidth, ActualHeight)*stack._glass.Surface.Radius/200-7));
+            var body = new Grid { Margin = new Thickness(4) };
+            body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(21) });
+            body.RowDefinitions.Add(new RowDefinition());
+            var header = new DockPanel();
+            var icon = new Image { Source = (stack._anchor as DockTile)?.Item.Icon, Width = 15, Height = 15, Stretch = Stretch.Uniform };
+            DockPanel.SetDock(icon,Dock.Left);
+            _close = new Button { Content = "×", FontSize = 14, Width = 22, Height = 22, Padding = new Thickness(0),
+                Foreground = _ink, Background = _hover, BorderThickness = new Thickness(), Visibility = Visibility.Hidden,
+                Focusable = false, ToolTip = LocalizedText.Get("关闭窗口") };
+            var chrome = new FrameworkElementFactory(typeof(Border));
+            chrome.SetValue(Border.CornerRadiusProperty, new CornerRadius(11));
+            chrome.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(Button.Background)) { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+            presenter.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            chrome.AppendChild(presenter);
+            _close.Template = new ControlTemplate(typeof(Button)) { VisualTree = chrome };
+            AutomationProperties.SetName(_close, LocalizedText.Get("关闭窗口"));
+            _close.Click += (_, e) => { if (_window is {} w) stack._owner.CloseTrackedWindow(w); e.Handled = true; };
+            DockPanel.SetDock(_close, Dock.Right);
+            header.Children.Add(icon); header.Children.Add(_close); header.Children.Add(_title);
+            body.Children.Add(header);
+            _picture.Children.Add(_fallback);
+            Grid.SetRow(_picture, 1); body.Children.Add(_picture);
+            Children.Add(body);
+            MouseEnter += (_, _) => { _highlight.Background = _hover; _close.Visibility = Visibility.Visible; };
+            MouseLeave += (_, _) => { _highlight.Background = Brushes.Transparent; _close.Visibility = Visibility.Hidden; _pressed = null; };
+            MouseLeftButtonDown += (_, e) => { _pressed = _window; e.Handled = true; };
+            MouseLeftButtonUp += (_, e) =>
+            {
+                if (_pressed is {} w && _window?.Handle == w.Handle) { stack.Dispose(); stack._owner.ActivateTrackedWindow(w); }
+                _pressed = null; e.Handled = true;
+            };
+        }
+
+        internal void UpdateContrast(double now)
+        {
+            if (SystemParameters.HighContrast)
+            {
+                _ink.Color = SystemColors.WindowTextColor;
+                return;
+            }
+            double luminance = _stack._glass.ObserveLuminance(_contrast, _title, now);
+            bool light = AdaptiveGlassAppearance.LightIndicator(luminance, _lightInk);
+            _lightInk = light;
+            _ink.Color = light ? Colors.White : Colors.Black;
+            _hover.Color = _ink.Color;
+        }
+        internal void Bind(TrackedWindow window)
+        {
+            if (_window?.Handle != window.Handle)
+            {
+                ReleaseThumbnail();
+                if (DwmRegisterThumbnail(_stack._handle, window.Handle, out _thumbnail) < 0) _thumbnail = 0;
+            }
+            _source = default;
+            if (_thumbnail != 0 && DwmQueryThumbnailSourceSize(_thumbnail, out var size) >= 0 && size.Width > 0 && size.Height > 0)
+            {
+                // Match Atrium's extended-frame crop to omit invisible resize borders.
+                _source = new NativeMethods.WindowRect { Right = size.Width, Bottom = size.Height };
+                if (NativeMethods.GetWindowRect(window.Handle, out var bounds) && bounds.Right > bounds.Left && bounds.Bottom > bounds.Top &&
+                    DwmGetWindowAttribute(window.Handle, 9, out var frame, Marshal.SizeOf<NativeMethods.WindowRect>()) >= 0)
+                {
+                    double sx = (double)size.Width / (bounds.Right - bounds.Left), sy = (double)size.Height / (bounds.Bottom - bounds.Top);
+                    var crop = new NativeMethods.WindowRect { Left = Math.Clamp((int)Math.Round((frame.Left - bounds.Left) * sx), 0, size.Width),
+                        Top = Math.Clamp((int)Math.Round((frame.Top - bounds.Top) * sy), 0, size.Height),
+                        Right = Math.Clamp((int)Math.Round((frame.Right - bounds.Left) * sx), 0, size.Width),
+                        Bottom = Math.Clamp((int)Math.Round((frame.Bottom - bounds.Top) * sy), 0, size.Height) };
+                    if (crop.Right > crop.Left && crop.Bottom > crop.Top) _source = crop;
+                }
+            }
+            _window = window;
+            _title.Text = window.Title;
+            _title.ToolTip = window.Title;
+            AutomationProperties.SetName(this, window.Title);
+        }
+
+        internal void UpdateThumbnail()
+        {
+            if (_thumbnail == 0 || _picture.ActualWidth <= 0 || _picture.ActualHeight <= 0 ||
+                DwmQueryThumbnailSourceSize(_thumbnail, out var source) < 0 || source.Width <= 0 || source.Height <= 0)
+            {
+                _fallback.Visibility = Visibility.Visible;
+                return;
+            }
+            var dpi = VisualTreeHelper.GetDpi(_picture);
+            var origin = _picture.TranslatePoint(new Point(), _stack._popup);
+            double bw = _picture.ActualWidth*dpi.DpiScaleX, bh = _picture.ActualHeight*dpi.DpiScaleY;
+            int sourceWidth = _source.Right - _source.Left, sourceHeight = _source.Bottom - _source.Top;
+            double scale = Math.Min(bw/Math.Max(1,sourceWidth), bh/Math.Max(1,sourceHeight));
+            int width = Math.Max(1,(int)Math.Round(sourceWidth*scale)), height = Math.Max(1,(int)Math.Round(sourceHeight*scale));
+            int x = (int)Math.Round(origin.X*dpi.DpiScaleX + (bw-width)/2), y = (int)Math.Round(origin.Y*dpi.DpiScaleY + (bh-height)/2);
+            var dest = new NativeMethods.WindowRect { Left=x, Top=y, Right=x+width, Bottom=y+height };
+            if (_fallback.Visibility == Visibility.Collapsed && _lastDestination.Equals(dest) && _lastOpacity == _stack._thumbOpacity) return;
+            var properties = new ThumbnailProperties { Flags=1|2|4|8|16, Destination=dest, Source=_source, Opacity=_stack._thumbOpacity, Visible=true };
+            _fallback.Visibility = DwmUpdateThumbnailProperties(_thumbnail, ref properties) >= 0 ? Visibility.Collapsed : Visibility.Visible;
+            _lastDestination = dest; _lastOpacity = _stack._thumbOpacity;
+        }
+
+        internal void ReleaseThumbnail()
+        {
+            if (_thumbnail != 0) DwmUnregisterThumbnail(_thumbnail);
+            _thumbnail = 0;
+            _fallback.Visibility = Visibility.Visible;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct ThumbnailProperties
+    {
+        public uint Flags;
+        public NativeMethods.WindowRect Destination, Source;
+        public byte Opacity;
+        [MarshalAs(UnmanagedType.Bool)] public bool Visible;
+        [MarshalAs(UnmanagedType.Bool)] public bool ClientOnly;
+    }
+    [DllImport("dwmapi.dll")] private static extern int DwmRegisterThumbnail(nint destination, nint source, out nint thumbnail);
+    [DllImport("dwmapi.dll")] private static extern int DwmUnregisterThumbnail(nint thumbnail);
+    [DllImport("dwmapi.dll")] private static extern int DwmQueryThumbnailSourceSize(nint thumbnail, out System.Drawing.Size size);
+    [DllImport("dwmapi.dll")] private static extern int DwmUpdateThumbnailProperties(nint thumbnail, ref ThumbnailProperties properties);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out NativeMethods.WindowRect value, int size);
+    [DllImport("user32.dll", EntryPoint="SetWindowLongPtrW")] private static extern nint SetWindowLongPtr(nint window, int index, nint value);
 }

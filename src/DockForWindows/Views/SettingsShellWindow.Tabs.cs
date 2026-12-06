@@ -12,90 +12,109 @@ namespace DockForWindows.Views;
 internal partial class SettingsShellWindow
 {
     internal const double TabBarHeight=52;
-    private static readonly (string Title,string Key)[] Tabs={(LocalizedText.Get("程序坞"),"appearance"),(LocalizedText.Get("控制中心"),"control-center"),(LocalizedText.Get("小组件"),"widgets"),(LocalizedText.Get("通用"),"general")};
+    private static readonly (string Title,string Key)[] Tabs={("程序坞","appearance"),("控制中心","control-center"),("通用","general")};
     private readonly List<(Button Button,TextBlock Text)> _tabs=new();
-    private Button? _sidebarToggle;
+    private Grid? _categoryHost;
+    private readonly System.Windows.Shapes.Ellipse _categorySelection=new(){Width=52,Height=52,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false,Visibility=Visibility.Hidden,RenderTransform=new TranslateTransform(),Stretch=Stretch.Uniform,Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=6,ShadowDepth=1,Direction=270,Opacity=.18}};
+    private int _selectedTab;
     private bool _permanentClose;
     private WindowState _restoreState=WindowState.Normal;
     private readonly StackPanel _toolbarActions=new(){Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,12,0)};
-    private System.Windows.Shapes.Rectangle? _toolbarBlur;
-    protected void SetToolbarActions(Button cancel,Button save){_toolbarActions.Children.Clear();_toolbarActions.Children.Add(cancel);_toolbarActions.Children.Add(save);foreach(var button in new[]{cancel,save})WindowChrome.SetIsHitTestVisibleInChrome(button,true);}
-    private static int TabFor(int section)=>section switch{>=0 and <=4=>0,7=>1,9=>2,_=>3};
+
+    private readonly ContextMenu _railMenu=new();
+    private Button? _railSaveButton;
+    private TextBlock? _railSaveLabel;
+    protected void SetToolbarActions(Button cancel,Button save)
+    {
+        _toolbarActions.Children.Clear();_railSaveButton=save;save.Content=SaveGlyph();
+        RailButton(save);save.ContextMenu=_railMenu;save.ToolTip=LocalizedText.Get("保存设置");
+        var stack=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center};stack.Children.Add(save);
+        _railSaveLabel=new TextBlock{Text=LocalizedText.Get("保存设置"),FontSize=8.5,TextAlignment=TextAlignment.Center,Margin=new Thickness(0,3,0,0),MaxWidth=64,TextWrapping=TextWrapping.Wrap};
+        stack.Children.Add(_railSaveLabel);_toolbarActions.Children.Add(stack);
+        var discard=new MenuItem{Header=LocalizedText.Get("取消")};AutomationProperties.SetAutomationId(discard,"settings-discard-draft");
+        discard.Click+=(_,_)=>cancel.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));_railMenu.Items.Add(discard);
+    }
+    private static FrameworkElement SaveGlyph(bool saved=false)
+    {
+        var glyph=new System.Windows.Shapes.Path{Data=Geometry.Parse("M2,6 L5,9 L11,2"),Stroke=saved?Brushes.White:Brushes.Black,StrokeThickness=2,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,Width=15,Height=13,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        if(!saved)glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(Button),1)});return glyph;
+    }
+    protected void SetRailSaveFeedback(bool saved)
+    {
+        if(_railSaveButton is null)return;
+        _railSaveButton.Content=SaveGlyph(saved);if(saved)_railSaveButton.Background=DesignSystem.Brush(DesignSystem.Hex(Design.Dark?"#16794F":"#00865B"));else _railSaveButton.SetResourceReference(Control.BackgroundProperty,"SettingsRailButton");
+        if(_railSaveLabel is not null)_railSaveLabel.Text=LocalizedText.Get(saved?"设置已保存":"保存设置");
+    }
+    protected void SetRailPreview(CheckBox preview)
+    {
+        preview.Visibility=Visibility.Collapsed;preview.Margin=new Thickness(0);
+        var item=new MenuItem{Header=preview.Content,IsCheckable=true};AutomationProperties.SetAutomationId(item,"settings-preview-menu");
+        item.SetBinding(MenuItem.IsCheckedProperty,new System.Windows.Data.Binding("IsChecked"){Source=preview,Mode=System.Windows.Data.BindingMode.TwoWay});_railMenu.Items.Add(item);
+    }
+    private void RailButton(Button button)
+    {
+        ApplyGlassControl(button);button.SetResourceReference(Control.ForegroundProperty,"SettingsInk");button.MinWidth=0;button.Width=button.Height=button.MinHeight=36;button.Margin=new Thickness(0);button.Padding=new Thickness(0);
+        WindowChrome.SetIsHitTestVisibleInChrome(button,true);
+    }
+    private GlassButtonChrome RailGlass(string id)
+    {
+        var chrome=new GlassButtonChrome{HighlightsEnabled=false,Radius=100,Elevation=1.6,SideDarkness=.06,EdgeThickness=new Thickness(.7)};
+        chrome.SetResourceReference(GlassButtonChrome.SurfaceBrushProperty,"SettingsRailGlass");chrome.SetResourceReference(GlassButtonChrome.EdgeBrushProperty,"SettingsRailEdge");
+        AutomationProperties.SetAutomationId(chrome,id);return chrome;
+    }
+    private static int TabFor(int section)=>section switch{>=0 and <=4=>0,7=>1,_=>2};
 
     private FrameworkElement BuildTabBar()
     {
         var bar=new Grid();bar.SetResourceReference(Panel.BackgroundProperty,"SettingsCanvas");
-        bar.ColumnDefinitions.Add(new());bar.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-        System.Windows.Data.BindingOperations.SetBinding(bar.ColumnDefinitions[0],ColumnDefinition.WidthProperty,new System.Windows.Data.Binding("Width"){Source=_sidebarColumn});
-        var header=new Grid{ClipToBounds=true,IsHitTestVisible=false};
-        var sample=new VisualBrush(_pages){AutoLayoutContent=false,ViewboxUnits=BrushMappingMode.Absolute,Stretch=Stretch.Fill,AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top};
-        // The page under the bar is sampled and blurred at half resolution: the blur radius is in DIPs, so it looks
-        // the same (and shows through the 82% tint at half opacity), but each scrolled frame touches a quarter of the pixels.
-        _toolbarBlur=new System.Windows.Shapes.Rectangle{Fill=sample,Opacity=0,Effect=new System.Windows.Media.Effects.BlurEffect{Radius=10,KernelType=System.Windows.Media.Effects.KernelType.Gaussian}};
-        var blurLayer=new Grid{CacheMode=new BitmapCache(.5)};blurLayer.Children.Add(_toolbarBlur);header.Children.Add(blurLayer);
-        var tint=new Border{Opacity=.82};tint.SetResourceReference(Border.BackgroundProperty,"SettingsCanvas");header.Children.Add(tint);
-        var edge=new Border{Height=1,VerticalAlignment=VerticalAlignment.Bottom};edge.SetResourceReference(Border.BackgroundProperty,"SettingsLine");header.Children.Add(edge);
-        header.SizeChanged+=(_,_)=>sample.Viewbox=new Rect(0,0,Math.Max(1,header.ActualWidth),TabBarHeight);Grid.SetColumn(header,1);bar.Children.Add(header);
-        var navigation=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)};
-        _back=Arrow(LocalizedText.Get("返回"),true,()=>_pages.Back());_forward=Arrow(LocalizedText.Get("前进"),false,()=>_pages.Forward());
-        _back.Width=_forward.Width=28;_back.Height=_forward.Height=22;
-        _back.Template=NavigationButtonTemplate();_forward.Template=NavigationButtonTemplate();
-        navigation.Children.Add(_back);navigation.Children.Add(_forward);navigation.Margin=new Thickness(0);
-        var capsule=new SquircleBorder{Child=navigation,Exponent=2.5,CornerRadius=new CornerRadius(8),Height=26,Padding=new Thickness(2),Margin=new Thickness(14,0,0,0),BorderThickness=new Thickness(0),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center};
-        capsule.SetResourceReference(Border.BackgroundProperty,"SettingsControlFill");
-        var shadow=new System.Windows.Shapes.Path{Margin=capsule.Margin,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false,Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=10,ShadowDepth=3,Direction=270,Opacity=.13}};
-        shadow.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"SettingsControlFill");capsule.SizeChanged+=(_,_)=>{shadow.Width=capsule.ActualWidth;shadow.Height=capsule.ActualHeight;shadow.Data=SquircleBorder.Outline(capsule.RenderSize,8,2.5);};
-        var shadowLayer=new Grid{IsHitTestVisible=false,CacheMode=new BitmapCache{SnapsToDevicePixels=true}};shadowLayer.Children.Add(shadow);
-        AutomationProperties.SetAutomationId(capsule,"settings-navigation-capsule");Grid.SetColumn(shadowLayer,1);bar.Children.Add(shadowLayer);Grid.SetColumn(capsule,1);bar.Children.Add(capsule);
-        var controls=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,18,0)};
-        controls.Children.Add(_toolbarActions);
+        var title=new TextBlock{Text="DockForWin",FontFamily=DesignSystem.DisplayFont,FontSize=14,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        AutomationProperties.SetAutomationId(title,"settings-app-title");bar.Children.Add(title);
+        var controls=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,24,0)};
         controls.Children.Add(Traffic(LocalizedText.Get("最小化"),"minimize","−","#F7D789","#93600C",HideToTray));
         controls.Children.Add(Traffic(LocalizedText.Get("最大化或还原"),"maximize","+","#9CD591","#276C28",()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized));
-        controls.Children.Add(Traffic(LocalizedText.Get("关闭"),"close","×","#F6A099","#A32E29",HideToTray));
-        Grid.SetColumn(controls,1);bar.Children.Add(controls);
+        controls.Children.Add(Traffic(LocalizedText.Get("关闭"),"close","×","#F6A099","#A32E29",HideToTray));bar.Children.Add(controls);
         Closing+=(_,e)=>{if(!_permanentClose){e.Cancel=true;HideToTray();}};
-        StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)HideToTray();else _restoreState=WindowState;};
-        return bar;
-    }
-    private ControlTemplate NavigationButtonTemplate()
-    {
-        var border=new FrameworkElementFactory(typeof(SquircleBorder)){Name="Body"};border.SetValue(SquircleBorder.ExponentProperty,2.5);
-        border.SetValue(Border.CornerRadiusProperty,new CornerRadius(6));border.SetValue(Border.BackgroundProperty,Brushes.Transparent);
-        var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);content.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);border.AppendChild(content);
-        var template=new ControlTemplate(typeof(Button)){VisualTree=border};
-        var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};hover.Setters.Add(new Setter(Border.BackgroundProperty,new DynamicResourceExtension("SettingsHover"),"Body"));template.Triggers.Add(hover);
-        var pressed=new Trigger{Property=System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty,Value=true};pressed.Setters.Add(new Setter(Border.BackgroundProperty,new DynamicResourceExtension("SettingsPressed"),"Body"));template.Triggers.Add(pressed);
-        var disabled=new Trigger{Property=UIElement.IsEnabledProperty,Value=false};disabled.Setters.Add(new Setter(UIElement.OpacityProperty,.3));template.Triggers.Add(disabled);return template;
+        StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)HideToTray();else _restoreState=WindowState;};return bar;
     }
     private Grid BuildSidebar()
     {
-        var sidebar=new Grid{Margin=new Thickness(SidebarInset)};
-        AddFloatingSidebarMaterial(sidebar);
-        var layout=new Grid();layout.RowDefinitions.Add(new(){Height=new GridLength(44)});layout.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});sidebar.Children.Add(layout);
-        var toggleHost=new Grid{Width=64,HorizontalAlignment=HorizontalAlignment.Left};layout.Children.Add(toggleHost);
-        _sidebarToggle=new Button{Content=SidebarGlyph(),Style=(Style)FindResource("SettingsToolButton"),ToolTip=LocalizedText.Get("收起侧边栏"),Width=32,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        _sidebarToggle.SetResourceReference(Control.ForegroundProperty,"SettingsFloatingSidebarInk");
-        AutomationProperties.SetAutomationId(_sidebarToggle,"settings-sidebar-toggle");AutomationProperties.SetName(_sidebarToggle,LocalizedText.Get("收起侧边栏"));
-        _sidebarToggle.Click+=(_,_)=>ToggleSidebar();WindowChrome.SetIsHitTestVisibleInChrome(_sidebarToggle,true);toggleHost.Children.Add(_sidebarToggle);
-        var rows=new StackPanel{Margin=new Thickness(6,8,6,8)};Grid.SetRow(rows,1);layout.Children.Add(rows);
-        string[] glyphs={"Desktop","Options","Grid","Settings"};
+        var sidebar=new Grid();AutomationProperties.SetAutomationId(sidebar,"settings-compact-rail");
+        sidebar.RowDefinitions.Add(new(){Height=new GridLength(130)});sidebar.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});sidebar.RowDefinitions.Add(new(){Height=new GridLength(112)});
+        var history=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,0,8)};
+        _back=Arrow(LocalizedText.Get("返回"),true,()=>_pages.Back());_forward=Arrow(LocalizedText.Get("前进"),false,()=>_pages.Forward());
+        foreach(var button in new[]{_back,_forward}){RailButton(button);button.Margin=new Thickness(0,0,0,14);history.Children.Add(button);}sidebar.Children.Add(history);
+        var rows=new StackPanel{Margin=new Thickness(6)};
+        _categoryHost=new Grid{ClipToBounds=false};_categorySelection.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"SettingsNavSelection");AutomationProperties.SetAutomationId(_categorySelection,"settings-navigation-selection");_categoryHost.Children.Add(_categorySelection);_categoryHost.Children.Add(rows);
+        _categoryHost.Loaded+=(_,_)=>MoveCategorySelection(false);_categoryHost.SizeChanged+=(_,_)=>MoveCategorySelection(false);_categoryHost.Unloaded+=(_,_)=>{var shift=(TranslateTransform)_categorySelection.RenderTransform;SettingsSwitchMotion.Move(shift,TranslateTransform.YProperty,shift.Y,0);_categorySelection.Visibility=Visibility.Hidden;};
+        var card=RailGlass("settings-category-glass");card.SetResourceReference(GlassButtonChrome.SurfaceBrushProperty,"SettingsNavPanel");card.Width=64;card.VerticalAlignment=VerticalAlignment.Center;card.HorizontalAlignment=HorizontalAlignment.Center;card.Children.Add(_categoryHost);Grid.SetRow(card,0);Grid.SetRowSpan(card,3);sidebar.Children.Add(card);
+        string[] glyphs={"Desktop","Options","Settings","Sparkles"};
         for(int i=0;i<Tabs.Length;i++){
-            int index=i;var row=new Grid();row.ColumnDefinitions.Add(new(){Width=new GridLength(32)});row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-            var icon=new ControlCenterIcon(glyphs[i]){Width=20,Height=20,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};icon.SetResourceReference(ControlCenterIcon.BrushProperty,"SettingsFloatingSidebarInk");row.Children.Add(icon);
-            var text=new TextBlock{Text=Tabs[i].Title,FontSize=14,VerticalAlignment=VerticalAlignment.Center};text.Margin=new Thickness(8,0,0,0);Grid.SetColumn(text,1);row.Children.Add(text);
-            var button=new Button{Content=row,Height=42,Padding=new Thickness(10,0,10,0),Margin=new Thickness(0,0,0,5),Template=SidebarTemplate(8),HorizontalContentAlignment=HorizontalAlignment.Left,ToolTip=Tabs[i].Title};
-            AutomationProperties.SetAutomationId(button,"settings-tab-"+Tabs[i].Key);AutomationProperties.SetName(button,Tabs[i].Title);
+            int index=i;var row=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+            var icon=new ControlCenterIcon(glyphs[i]){Width=19,Height=19,HorizontalAlignment=HorizontalAlignment.Center};icon.SetResourceReference(ControlCenterIcon.BrushProperty,"SettingsNavInk");row.Children.Add(icon);
+            var text=new TextBlock{Text=LocalizedText.Get(Tabs[i].Title),Visibility=Visibility.Collapsed,FontSize=9.5,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,0),LineHeight=11};
+            text.SetResourceReference(TextBlock.ForegroundProperty,"SettingsNavInk");row.Width=48;row.Children.Add(text);
+            var button=new Button{Content=row,Width=52,Height=52,Padding=new Thickness(1,3,1,3),Margin=new Thickness(0,i==0?0:10,0,0),Template=CircleSidebarTemplate(),ToolTip=LocalizedText.Get(Tabs[i].Title),HorizontalContentAlignment=HorizontalAlignment.Center};
+            AutomationProperties.SetAutomationId(button,"settings-tab-"+Tabs[i].Key);AutomationProperties.SetName(button,LocalizedText.Get(Tabs[i].Title));
             button.Click+=(_,_)=>NavigateTab(index);rows.Children.Add(button);_tabs.Add((button,text));
         }
-        return sidebar;
+        var actions=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,0,36)};
+        _toolbarActions.Orientation=Orientation.Vertical;_toolbarActions.Margin=new Thickness(0);actions.Children.Add(_toolbarActions);
+        Grid.SetRow(actions,2);sidebar.Children.Add(actions);return sidebar;
     }
-    protected static ControlTemplate SidebarTemplate(double? radius=null)
+    private static ControlTemplate CircleSidebarTemplate()
     {
-        var border=new FrameworkElementFactory(typeof(Border));border.SetValue(Border.CornerRadiusProperty,new CornerRadius(radius??Math.Max(0,SidebarRadius-6)));
+        var root=new FrameworkElementFactory(typeof(Grid));root.SetValue(Panel.BackgroundProperty,Brushes.Transparent);
+        var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);content.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);root.AppendChild(content);
+        return new ControlTemplate(typeof(Button)){VisualTree=root};
+    }
+    protected static ControlTemplate SidebarTemplate(double? radius=null,double exponent=2.5)
+    {
+        var border=new FrameworkElementFactory(radius.HasValue?typeof(SquircleBorder):typeof(Border)){Name="Selection"};border.SetValue(Border.CornerRadiusProperty,new CornerRadius(radius??Math.Max(0,SidebarRadius-6)));if(radius.HasValue)border.SetValue(SquircleBorder.ExponentProperty,exponent);
         border.SetBinding(Border.BackgroundProperty,new System.Windows.Data.Binding("Background"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});
         border.SetBinding(Border.PaddingProperty,new System.Windows.Data.Binding("Padding"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});
-        var presenter=new FrameworkElementFactory(typeof(ContentPresenter));presenter.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);border.AppendChild(presenter);
-        return new ControlTemplate(typeof(Button)){VisualTree=border};
+        var presenter=new FrameworkElementFactory(typeof(ContentPresenter));presenter.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);presenter.SetBinding(FrameworkElement.HorizontalAlignmentProperty,new System.Windows.Data.Binding("HorizontalContentAlignment"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});border.AppendChild(presenter);
+        var template=new ControlTemplate(typeof(Button)){VisualTree=border};
+        if(radius.HasValue){var selected=new Trigger{Property=FrameworkElement.TagProperty,Value=true};selected.Setters.Add(new Setter(UIElement.EffectProperty,new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=6,ShadowDepth=1,Direction=270,Opacity=.18},"Selection"));template.Triggers.Add(selected);}return template;
     }
     private Button Traffic(string name,string id,string glyph,string fill,string edge,Action action)
     {
@@ -110,11 +129,22 @@ internal partial class SettingsShellWindow
     private void NavigateTab(int index){if(_pages.CurrentKey!=Tabs[index].Key)_pages.Navigate(Tabs[index].Key);}
     private void SelectTab(int index,bool animate)
     {
+        _selectedTab=index;
         for(int i=0;i<_tabs.Count;i++){
-            var (button,text)=_tabs[i];bool selected=i==index;
-            button.SetResourceReference(Control.BackgroundProperty,selected?"SettingsFloatingSidebarSelection":"SettingsNavChip");
-            text.SetResourceReference(TextBlock.ForegroundProperty,"SettingsFloatingSidebarInk");text.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
+            var (button,text)=_tabs[i];bool selected=i==index;button.Tag=selected;
+            button.SetResourceReference(Control.BackgroundProperty,selected?"SettingsNavSelection":"SettingsNavChip");
+            text.SetResourceReference(TextBlock.ForegroundProperty,"SettingsNavInk");text.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
         }
+        MoveCategorySelection(animate);
     }
-    private void UpdateTabLine(bool animate){_pages.OpacityMask=null;var page=_pages.Children.OfType<FrameworkElement>().FirstOrDefault(p=>p.Visibility==Visibility.Visible);if(_toolbarBlur is not null)_toolbarBlur.Opacity=page is ScrollViewer scroll&&scroll.VerticalOffset>0?.5:0;}
+    private void MoveCategorySelection(bool animate)
+    {
+        if(_categoryHost is null||!_categoryHost.IsLoaded||_selectedTab<0||_selectedTab>=_tabs.Count)return;
+        var button=_tabs[_selectedTab].Button;if(button.ActualWidth<=0||button.ActualHeight<=0)return;
+        double diameter=Math.Min(button.ActualWidth,button.ActualHeight);var origin=button.TranslatePoint(new Point((button.ActualWidth-diameter)/2,(button.ActualHeight-diameter)/2),_categoryHost);
+        _categorySelection.Width=_categorySelection.Height=diameter;var shift=(TranslateTransform)_categorySelection.RenderTransform;shift.X=origin.X;
+        bool motion=animate&&_categorySelection.Visibility==Visibility.Visible&&_draft.Animations&&SystemParameters.ClientAreaAnimation&&!SystemParameters.HighContrast;
+        SettingsSwitchMotion.Move(shift,TranslateTransform.YProperty,origin.Y,motion?.2:0);_categorySelection.Visibility=Visibility.Visible;
+    }
+    private void UpdateTabLine(bool animate){_pages.OpacityMask=null;}
 }

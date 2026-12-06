@@ -59,8 +59,11 @@ public sealed partial class DockWindow
     }
     private void QueueWindowPreviews(DockTile tile)
     {
-        if(_dragging||_openDockMenu?.IsOpen==true)return;
-        if(_previewCandidate!=tile){CloseWindowPreviews();_previewCandidate=tile;}
+        if (_dragging || _openDockMenu?.IsOpen == true || _previewCandidate == tile ||
+            !_strip.IsPointerOnIcon(tile)) return;
+        CloseWindowPreviews();
+        if (!tile.Item.IsRunning) return;
+        _previewCandidate=tile;
         _previewDue=Environment.TickCount64+350;_previewLastInside=Environment.TickCount64;
     }
     private void UpdateDockPopups()
@@ -69,15 +72,24 @@ public sealed partial class DockWindow
         bool inside=tile.IsMouseOver||_windowPreviews?.PointerInside==true;
         if(inside)_previewLastInside=now;
         else if(now-_previewLastInside>280){CloseWindowPreviews();return;}
-        if(_dragging||_hidden||tile.Item.Windows.Count<2||!tile.IsLoaded||_openDockMenu?.IsOpen==true){CloseWindowPreviews();return;}
+        if(_dragging||_hidden||!tile.Item.IsRunning||!tile.IsLoaded||_openDockMenu?.IsOpen==true){CloseWindowPreviews();return;}
         if(_windowPreviews is not null){_windowPreviews.Update(tile.Item.Windows);return;}
-        if(now<_previewDue||!tile.IsMouseOver)return;
+        if (!_strip.IsPointerOnIcon(tile)) { CloseWindowPreviews(); return; }
+        if(now<_previewDue || !tile.IsMouseOver)return;
         _windowPreviews=new WindowPreviewStack(this,tile,ViewSettings.Edge,()=>{_windowPreviews=null;_previewCandidate=null;WatchPopupClicks();});
         _windowPreviews.Show(tile.Item.Windows);WatchPopupClicks();
     }
     private void CloseWindowPreviews()
     {
         var old=_windowPreviews;_windowPreviews=null;_previewCandidate=null;old?.Dispose();WatchPopupClicks();
+    }
+    internal DockPopupGlass CreatePreviewGlass(Window popup) => new(popup, ViewSettings, _palette);
+    internal Palette PreviewPalette => _palette;
+    internal void CloseTrackedWindow(TrackedWindow window)
+    {
+        if (!WindowTracker.Close(window) && NativeMethods.IsWindow(window.Handle))
+            ShowError(UiText.IsEnglish ? "Windows could not send the close request." : "Windows 未允许向此窗口发送关闭请求。");
+        _tracker.Refresh();
     }
     internal async void ActivateTrackedWindow(TrackedWindow window)
     {

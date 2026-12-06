@@ -22,6 +22,10 @@ public static class SystemToolService
     public static void OpenScreenshot(){if(!CanCapture)throw new InvalidOperationException(LocalizedText.Get("未检测到 Windows 截图工具，请先安装或修复该应用。"));Chord(0x5B,0x10,0x53);}
     public static void OpenRecording(){if(!CanRecord)throw new InvalidOperationException(LocalizedText.Get("此版本截图工具不支持系统录屏快捷入口，请更新 Windows 截图工具。"));Chord(0x5B,0x10,0x52);}
     public static void OpenDictation(){if(!CanDictate)throw new InvalidOperationException(LocalizedText.Get("此 Windows 版本不支持听写入口。"));Chord(0x5B,0x48);}
+    internal static void OpenStartMenu() => Chord(0x11, 0x1B);
+    internal static void PlayerLyrics(bool netease)=>Chord(0x11,0x12,(ushort)(netease?'D':'W'));
+    internal static void OpenCalendar() => Chord(0x5B, 0x12, 0x44);
+    internal static void FocusNotificationArea() => Chord(0x5B, 0x42);
     private static void Chord(params ushort[] keys)
     {
         var inputs=new Input[keys.Length*2];for(int i=0;i<keys.Length;i++){inputs[i]=new Input{Type=1,Data=new Union{Keyboard=new Keyboard{Key=keys[i]}}};inputs[keys.Length+i]=new Input{Type=1,Data=new Union{Keyboard=new Keyboard{Key=keys[keys.Length-1-i],Flags=2}}};}

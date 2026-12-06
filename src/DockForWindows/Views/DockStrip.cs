@@ -14,12 +14,20 @@ public sealed class DockStrip : Panel
     public static readonly DependencyProperty IsSeparatorProperty = DependencyProperty.RegisterAttached("IsSeparator", typeof(bool), typeof(DockStrip), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
     public static void SetIsSeparator(UIElement element, bool value) => element.SetValue(IsSeparatorProperty, value);
     public static bool GetIsSeparator(UIElement element) => (bool)element.GetValue(IsSeparatorProperty);
+    public static readonly DependencyProperty IsMagnifiableProperty = DependencyProperty.RegisterAttached("IsMagnifiable", typeof(bool), typeof(DockStrip), new PropertyMetadata(true));
+    public static void SetIsMagnifiable(UIElement element, bool value) => element.SetValue(IsMagnifiableProperty, value);
+    public static bool GetIsMagnifiable(UIElement element) => (bool)element.GetValue(IsMagnifiableProperty);
+    internal static readonly DependencyProperty MainLengthProperty=DependencyProperty.RegisterAttached("MainLength",typeof(double),typeof(DockStrip),new FrameworkPropertyMetadata(double.NaN,FrameworkPropertyMetadataOptions.AffectsParentMeasure));
+    internal static void SetMainLength(UIElement element,double length)=>element.SetValue(MainLengthProperty,length);
+    internal static double GetMainLength(UIElement element)=>(double)element.GetValue(MainLengthProperty);
     private double[] _scales = Array.Empty<double>(), _centers = Array.Empty<double>();
-    private Rect[] _rectangles = Array.Empty<Rect>();
+    private double[] _scaleVelocities = Array.Empty<double>();
+    private Rect[] _iconBounds = Array.Empty<Rect>();
     private ScaleTransform[] _scaleTransforms = Array.Empty<ScaleTransform>();
     private TranslateTransform[] _moves = Array.Empty<TranslateTransform>();
     private double _pointer = double.NaN;
     private Point _lastPointer;
+    private int _contactIndex = -1;
     private bool _hasPointer;
     private bool _rendering;
     private long _lastTick;
@@ -45,9 +53,9 @@ public sealed class DockStrip : Panel
     public bool Vertical { get; set; }
     public bool RightEdge { get; set; }
     private double CellWidth => IconSize + 12;
-    private double CellHeight => CellWidth + ReflectionExtent;
+    private double CellHeight => Vertical ? CellWidth : CellWidth + ReflectionExtent;
     private double Reserve => CellWidth * (Magnification - 1) * 2.4 + 8;
-    private double MainSize(int index) => GetIsSeparator(InternalChildren[index]) ? Math.Max(12, Gap * 2) : Vertical ? CellHeight : CellWidth;
+    private double MainSize(int index) => GetIsSeparator(InternalChildren[index]) ? Math.Max(12, Gap * 2) : double.IsFinite(GetMainLength(InternalChildren[index]))?Math.Max(0,GetMainLength(InternalChildren[index])):CellWidth;
     public double RestingLength
     {
         get
@@ -68,17 +76,18 @@ public sealed class DockStrip : Panel
     protected override Size MeasureOverride(Size available)
     {
         Initialize();
-        double along = Reserve * 2 + (Vertical ? BounceHeadroom : 0);
+        double along = Reserve * 2;
         for (int i = 0; i < InternalChildren.Count; i++)
         {
             bool divider = GetIsSeparator(InternalChildren[i]);
-            InternalChildren[i].Measure(divider ? new Size(Vertical ? CellWidth : MainSize(i), Vertical ? MainSize(i) : CellHeight) : new Size(CellWidth, CellHeight));
-            _centers[i] = along + MainSize(i) / 2;
+            bool custom=double.IsFinite(GetMainLength(InternalChildren[i]));
+            InternalChildren[i].Measure(divider||custom ? new Size(Vertical ? CellWidth : MainSize(i), Vertical ? MainSize(i) : CellHeight) : new Size(CellWidth, CellHeight));
+            _centers[i] = along - Reserve + MainSize(i) / 2;
             along += MainSize(i) + Gap;
         }
         // All extra height is reserved above the resting baseline. Reflection and
         // magnification must not push the visible dock away from the screen edge.
-        double across = (IconSize + 3) * Magnification + HoverLift + EdgeDistance + 26 + (Vertical ? 0 : BounceHeadroom);
+        double across = (IconSize + 6) * Magnification + HoverLift + EdgeDistance + 26 + BounceHeadroom;
         return Vertical ? new Size(across, Math.Max(1, along - Gap)) : new Size(Math.Max(1, along - Gap), across);
     }
     protected override Size ArrangeOverride(Size finalSize)
@@ -87,7 +96,8 @@ public sealed class DockStrip : Panel
         for (int i = 0; i < InternalChildren.Count; i++)
         {
             bool divider = GetIsSeparator(InternalChildren[i]);
-            InternalChildren[i].Arrange(new Rect(0, 0, divider ? (Vertical ? CellWidth : MainSize(i)) : CellWidth, divider ? (Vertical ? MainSize(i) : CellHeight) : CellHeight));
+            bool custom=double.IsFinite(GetMainLength(InternalChildren[i]));
+            InternalChildren[i].Arrange(new Rect(0, 0, divider||custom ? (Vertical ? CellWidth : MainSize(i)) : CellWidth, divider||custom ? (Vertical ? MainSize(i) : CellHeight) : CellHeight));
         }
         ApplyTransforms(finalSize); return finalSize;
     }
@@ -99,7 +109,8 @@ public sealed class DockStrip : Panel
                 if (InternalChildren[i].RenderTransform is not TransformGroup group || group.Children.Count != 2 || !ReferenceEquals(group.Children[0], _scaleTransforms[i])) { same = false; break; }
         if (same) return;
         int count = InternalChildren.Count;
-        _scales = new double[count]; _centers = new double[count]; _rectangles = new Rect[count];
+        _scales = new double[count]; _centers = new double[count]; _iconBounds = new Rect[count];
+        _scaleVelocities = new double[count];
         _scaleTransforms = new ScaleTransform[count]; _moves = new TranslateTransform[count];
         _order = Enumerable.Range(0, count).ToArray();
         _avoidance = new double[count];
@@ -118,12 +129,6 @@ public sealed class DockStrip : Panel
         double total = Math.Max(0, InternalChildren.Count - 1) * Gap;
         for (int i = 0; i < InternalChildren.Count; i++) total += MainSize(i) * _scales[i];
         double offset = ((Vertical ? size.Height : size.Width) - total) / 2;
-        var iconOrder = _order.Where(i => !GetIsSeparator(InternalChildren[i])).ToArray();
-        if (iconOrder.Length > 0)
-        {
-            double first = _scales[iconOrder[0]], last = _scales[iconOrder[^1]];
-            offset += Vertical ? ((9 + ReflectionExtent) * last - 3 * first) / 2 : 3 * (last - first);
-        }
         double across = Vertical ? size.Width : size.Height;
         var iconSpan = Rect.Empty;
         bool settled = true;
@@ -131,8 +136,6 @@ public sealed class DockStrip : Panel
         {
             int i = _order[slot];
             double scale = _scales[i]; bool divider = GetIsSeparator(InternalChildren[i]);
-            double w = (divider && !Vertical ? MainSize(i) : CellWidth) * scale;
-            double h = (divider && Vertical ? MainSize(i) : CellHeight) * scale;
             double weight = Magnification > 1.0001 ? Math.Clamp((scale - 1) / (Magnification - 1), 0, 1) : 0;
             double lift = HoverLift * weight;
             double x;
@@ -152,7 +155,7 @@ public sealed class DockStrip : Panel
             if (_movingPositions && _positionsReady)
             {
                 double targetX = x, targetY = y;
-                double blend = Animate ? 1 - Math.Exp(-24 * Math.Clamp(elapsed, 0, .05)) : 1;
+                double blend = Animate ? 1 - Math.Exp(-28.3 * Math.Clamp(elapsed, 0, .05)) : 1;
                 double currentX=_moves[i].X-(Vertical?(RightEdge?-_lastBend[i]:_lastBend[i]):0);
                 double currentY=_moves[i].Y+(Vertical?0:_lastBend[i]);
                 x = currentX + (x - currentX) * blend;
@@ -171,8 +174,10 @@ public sealed class DockStrip : Panel
                 _lastBend[i]=bend;
             }
             _scaleTransforms[i].ScaleX = _scaleTransforms[i].ScaleY = scale;
-            _moves[i].X = x; _moves[i].Y = y; _rectangles[i] = new Rect(x, y, w, h);
-            if (!divider) iconSpan.Union(new Rect(x + 6 * scale, y + 3 * scale, IconSize * scale, IconSize * scale));
+            _moves[i].X = x; _moves[i].Y = y;
+            _iconBounds[i] = divider ? Rect.Empty : new Rect(x + 6 * scale, y + (Vertical ? 6 : 3) * scale, IconSize * scale, IconSize * scale);
+            if(!divider&&double.IsFinite(GetMainLength(InternalChildren[i])))_iconBounds[i]=Vertical?new Rect(x+6*scale,y,IconSize*scale,MainSize(i)*scale):new Rect(x,y+3*scale,MainSize(i)*scale,IconSize*scale);
+            if (!divider) iconSpan.Union(_iconBounds[i]);
             offset += MainSize(i) * scale + Gap;
         }
         IconSpan = iconSpan;
@@ -224,41 +229,72 @@ public sealed class DockStrip : Panel
         if (new Rect(RenderSize).Contains(point)) UpdatePointer(point);
         else if (_hasPointer || !double.IsNaN(_pointer)) ResetHover();
     }
+    internal int HitIcon(Point point)
+    {
+        for (int i = 0; i < _iconBounds.Length; i++)
+            if (_iconBounds[i].Contains(point)) return i;
+        return -1;
+    }
+    internal bool IsPointerOnIcon(UIElement tile)
+    {
+        int index = InternalChildren.IndexOf(tile);
+        return index >= 0 && index < _iconBounds.Length && _iconBounds[index].Contains(Mouse.GetPosition(this));
+    }
     private void UpdatePointer(Point point)
     {
         if (ReorderingOrSettling) return;
-        double position = Vertical ? point.Y : point.X;
-        double previous = Vertical ? _lastPointer.Y : _lastPointer.X;
-        if (_hasPointer && Math.Abs(position - previous) < .2) return;
+        // Holding still keeps the wave steady even as the icon lifts away from the contact point.
+        if (_hasPointer && point == _lastPointer) return;
         _lastPointer = point; _hasPointer = true;
-        for (int i = 0; i < _rectangles.Length; i++)
+        int index = HitIcon(point);
+        double along = Vertical ? point.Y : point.X;
+        double edge = Vertical ? (RightEdge ? RenderSize.Width - EdgeDistance - 14 : EdgeDistance + 14) : RenderSize.Height - EdgeDistance - 14;
+        double reach = IconSize * Magnification + HoverLift;
+        bool inBand = Vertical
+            ? (RightEdge ? point.X >= edge - reach && point.X <= edge : point.X >= edge && point.X <= edge + reach)
+            : point.Y >= edge - reach && point.Y <= edge;
+        bool betweenIcons = _centers.Length > 0 && along >= _centers[0] - IconSize / 2 && along <= _centers[^1] + IconSize / 2;
+        if (index < 0 && _contactIndex >= 0 && inBand && betweenIcons) index = _contactIndex;
+        if (index < 0)
         {
-            var rect = _rectangles[i]; double start = Vertical ? rect.Y : rect.X; double length = Vertical ? rect.Height : rect.Width;
-            if (position < start - Gap / 2 || position > start + length + Gap / 2) continue;
-            _pointer = _centers[i] + ((position - start) / Math.Max(1, length) - .5) * MainSize(i);
-            Start(); return;
+            _contactIndex = -1;
+            if (!double.IsNaN(_pointer)) { _pointer = double.NaN; Start(); }
+            return;
         }
-        _pointer = double.NaN; Start();
+        if (!GetIsMagnifiable(InternalChildren[index]))
+        {
+            _contactIndex = -1;
+            if (!double.IsNaN(_pointer)) { _pointer = double.NaN; Start(); }
+            return;
+        }
+        _contactIndex = index;
+        _pointer = along;
+        Start();
     }
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
         if (!new Rect(RenderSize).Contains(Mouse.GetPosition(this))) ResetHover();
     }
-    public void ResetHover() { if (double.IsNaN(_pointer) && !_hasPointer) return; _pointer = double.NaN; _hasPointer = false; Start(); }
+    public void ResetHover() { _contactIndex = -1; if (double.IsNaN(_pointer) && !_hasPointer) return; _pointer = double.NaN; _hasPointer = false; Start(); }
     private void Start() { if (_rendering) return; _rendering = true; _lastTick = Stopwatch.GetTimestamp(); CompositionTarget.Rendering += Frame; }
     private void Stop() { CompositionTarget.Rendering -= Frame; _rendering = false; }
     private void Frame(object? sender, EventArgs args)
     {
         SynchronizePointer();
         if (_scales.Length != InternalChildren.Count) { Stop(); InvalidateMeasure(); return; }
-        long now = Stopwatch.GetTimestamp(); double dt = Math.Clamp((now - _lastTick) / (double)Stopwatch.Frequency, 0, .05); _lastTick = now;
+        long now = Stopwatch.GetTimestamp(); double dt = (now - _lastTick) / (double)Stopwatch.Frequency; _lastTick = now;
         bool done = true;
         for (int i = 0; i < _scales.Length; i++)
         {
-            double target = double.IsNaN(_pointer) || GetIsSeparator(InternalChildren[i]) ? 1 : DockMath.Scale(Math.Abs(_centers[i] - _pointer), CellWidth * 2.4, Magnification);
-            double next = Animate ? _scales[i] + (target - _scales[i]) * (1 - Math.Exp(-24 * dt)) : target;
-            if (Math.Abs(next - target) < .0005) next = target; else done = false;
+            double target = double.IsNaN(_pointer) || GetIsSeparator(InternalChildren[i]) || !GetIsMagnifiable(InternalChildren[i]) ? 1 : DockMath.Scale(Math.Abs(_centers[i] - _pointer), CellWidth * 2.4, Magnification);
+            double next = Animate ? DockMath.Spring(_scales[i], target, ref _scaleVelocities[i], dt, target < _scales[i] ? .46 : .36) : target;
+            if (!Animate || (Math.Abs(next - target) < .0005 && Math.Abs(_scaleVelocities[i]) < .01))
+            {
+                next = target;
+                _scaleVelocities[i] = 0;
+            }
+            else done = false;
             _scales[i] = next;
         }
         // No Measure/Arrange invalidation in animation frames: only compositor transforms.

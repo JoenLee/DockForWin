@@ -19,7 +19,6 @@ internal sealed partial class SettingsWindow : SettingsShellWindow
 {
     private readonly DockWindow _dock;
     private readonly DockSettings _draft;
-    private WidgetOptions _widgetBaseline=null!;
     private readonly Palette _ui;
     private readonly Dictionary<string,Slider> _ranges=new();
     private readonly Dictionary<string,TextBox> _colors=new();
@@ -42,7 +41,7 @@ internal sealed partial class SettingsWindow : SettingsShellWindow
 
     public SettingsWindow(DockWindow dock,Palette palette,DockSettings? draft=null,int page=8) : base(draft??dock.Model.Settings,(_,_)=>{},page,true)
     {
-        _dock=dock;_draft=SharedDraft;_widgetBaseline=_draft.Widgets.Copy();_draft.InterfaceStyle=InterfaceStyle.Mono;_ui=palette;
+        _dock=dock;_draft=SharedDraft;_draft.InterfaceStyle=InterfaceStyle.Mono;_ui=palette;
         if(_draft.Theme is DockTheme.System or DockTheme.Light or DockTheme.Dark){var resolved=new Palette(_draft);var baseColor=((SolidColorBrush)resolved.Surface).Color;var indicator=((SolidColorBrush)resolved.Indicator).Color;_draft.Appearance.BackgroundColor=$"#{baseColor.R:X2}{baseColor.G:X2}{baseColor.B:X2}";_draft.Appearance.IndicatorColor=$"#{indicator.R:X2}{indicator.G:X2}{indicator.B:X2}";}
         if(draft is null)try{_draft.StartWithWindows=StartupRegistration.ReadCommand() is not null;}catch{ }
         ApplySettingsPalette(palette);Icon=IosStyles.AppIcon();
@@ -63,7 +62,7 @@ internal sealed partial class SettingsWindow : SettingsShellWindow
         Range(material,LocalizedText.Get("底板透明度"),"transparency",0,100,(1-_draft.Appearance.Opacity)*100,"0'%'",v=>_draft.Appearance.Opacity=1-v/100,1,false);
         Range(material,LocalizedText.Get("圆润程度"),"corner-radius",0,100,_draft.Appearance.CornerRadius,"0'%'",v=>_draft.Appearance.CornerRadius=v,.1,false);
         ColorField(material,LocalizedText.Get("底板颜色"),"background-color",_draft.Appearance.BackgroundColor,()=>!Glass);
-        var glass=Section(appearance,LocalizedText.Get("液态玻璃"),LocalizedText.Get("通过真实背景取样与边缘折射呈现透明玻璃。磨砂只叠加高斯模糊，不会放大背景或减少折射。"));
+        var glass=Section(appearance,LocalizedText.Get("液态玻璃"),LocalizedText.Get("程序坞和启动台共用透明度、折射与磨砂参数。磨砂只叠加高斯模糊，不会放大背景或减少折射。"));
         void GlassRange(string label,string id,double min,double max,double value,string format,Action<double> setter,double step=1,bool body=true){Range(glass,label,id,min,max,value,format,v=>{setter(v);_glassOnlyPreview=true;},step,false);Require(_ranges[id],()=>Glass&&(!body||Plate));}
         GlassRange(LocalizedText.Get("折射强度"),"glass-intensity",0,100,_draft.GlassIntensity*100,"0'%'",v=>_draft.GlassIntensity=v/100);
         GlassRange(LocalizedText.Get("边缘扭曲度"),"glass-distortion",0,100,_draft.GlassDistortion*100,"0'%'",v=>_draft.GlassDistortion=v/100);
@@ -94,13 +93,6 @@ internal sealed partial class SettingsWindow : SettingsShellWindow
         Toggle(animation,LocalizedText.Get("启用动画"),"animations",_draft.Animations,v=>_draft.Animations=v);
         Range(animation,LocalizedText.Get("波浪放大倍率"),"magnification",1,1.8,_draft.Magnification,"0.00'×'",v=>_draft.Magnification=v,.05,false);Range(animation,LocalizedText.Get("波浪上浮高度"),"hover-lift",0,64,_draft.HoverLift,"0' px'",v=>_draft.HoverLift=v,1,false);Range(animation,LocalizedText.Get("弹跳高度"),"bounce-height",8,64,_draft.BounceHeight,"0' px'",v=>_draft.BounceHeight=v,1,false);Range(animation,LocalizedText.Get("弹跳时长"),"bounce-duration",350,1800,_draft.BounceDuration,"0' ms'",v=>_draft.BounceDuration=v,50,false);
         foreach(var id in new[]{"magnification","hover-lift","bounce-height","bounce-duration"})Require(_ranges[id],()=>_draft.Animations&&!_ui.ReducedMotion);
-        var winter=Section(motion,"冬日雪景","桌面飘雪，Dock、小组件、窗口顶部和屏幕底部积雪。轻拖保留，急甩抖落；左键点雪清理，最小化时自由掉落。默认关闭，保存后记住开关。跟随系统减少动画设置。");
-        Toggle(winter,"开启冬日雪景","winter-snow-enabled",_draft.SnowEnabled,v=>_draft.SnowEnabled=v);
-        Toggle(winter,"顶部积雪","winter-snow-accumulation",_draft.SnowAccumulation,v=>_draft.SnowAccumulation=v);
-        Range(winter,"降雪量","winter-snow-amount",.3,2,_draft.SnowAmount,"0.0'×'",v=>_draft.SnowAmount=v,.1,false);
-        winter.Children.Add(SettingsButton("清除积雪",(_,_)=>WinterSnowService.Current?.Clear()));
-        var library=Section(apps,LocalizedText.Get("固定项目"),LocalizedText.Get("从任意位置拖入应用、文档或文件夹即可固定，不需要桌面快捷方式；固定和取消固定立即保存。"));
-        var adders=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,12,0,12)};var addApp=SettingsButton(LocalizedText.Get("添加应用或文件…"),(_,_)=>_dock.AddApplication());addApp.Margin=new Thickness(0,0,8,0);adders.Children.Add(addApp);var addFolder=SettingsButton(LocalizedText.Get("添加文件夹…"),(_,_)=>_dock.AddFolder());addFolder.Margin=new Thickness(0);adders.Children.Add(addFolder);library.Children.Add(adders);
         var recent=Section(apps,LocalizedText.Get("运行与最近使用"),LocalizedText.Get("固定应用之后显示其他运行或最近使用的项目，以分隔线分开。回收站始终保留在末端。"));
         Toggle(recent,LocalizedText.Get("显示未固定的运行中应用"),"running-apps",_draft.ShowRunningApps,v=>_draft.ShowRunningApps=v);Toggle(recent,LocalizedText.Get("显示最近应用"),"recent-apps",_draft.ShowRecentApps,v=>_draft.ShowRecentApps=v);Range(recent,LocalizedText.Get("最近应用数量"),"recent-limit",0,8,_draft.RecentLimit,"0",v=>_draft.RecentLimit=(int)v,1,false);Require(_ranges["recent-limit"],()=>_draft.ShowRecentApps);
         var placement=Section(behavior,LocalizedText.Get("停靠位置"),LocalizedText.Get("空间不足时整体缩小，增减应用后重新居中。"));
@@ -115,6 +107,7 @@ internal sealed partial class SettingsWindow : SettingsShellWindow
         var startup=Section(system,LocalizedText.Get("登录"),LocalizedText.Get("保存设置后生效，只影响当前账户；取消本次设置不会修改开机启动项。"));
         Toggle(startup,LocalizedText.Get("开机自启"),"start-with-windows",_draft.StartWithWindows,v=>_draft.StartWithWindows=v);
         BuildControlCenterSettings(controlPage);
+
 
         var previewColumn=new StackPanel{Margin=new Thickness(0,8,18,18),MaxWidth=760};
         previewColumn.Children.Add(new TextBlock{Text=LocalizedText.Get("预览"),FontFamily=DesignSystem.DisplayFont,FontSize=DesignSystem.Title,FontWeight=FontWeights.SemiBold,Margin=new Thickness(2,0,0,16)});
@@ -146,13 +139,14 @@ internal sealed partial class SettingsWindow : SettingsShellWindow
         // Preview changes stay in the draft until Save; Cancel can therefore restore the last committed settings.
         actions.Visibility=Visibility.Collapsed;
         InstallSettingsPages(pages,previewColumn,footer,page);_ready=true;RefreshAvailability();RefreshSample();
+        PreviewMouseDown+=(_,_)=>{if(!_save.IsMouseOver)ResetSaveFeedback();};PreviewKeyDown+=(_,_)=>ResetSaveFeedback();
         _scene.SizeChanged+=(_,_)=>RefreshPreviewBackdrop();LocationChanged+=(_,_)=>{if(_ready)Dispatcher.BeginInvoke(RefreshPreviewBackdrop);};
         _dock.Model.ItemsRebuilt+=UpdateSampleIcons;Closed+=(_,_)=>{_ready=false;_previewTimer.Stop();_dock.Model.ItemsRebuilt-=UpdateSampleIcons;_controlPreview?.Dismiss();_controlPreview=null;_dock.CancelPreview();};
         IsVisibleChanged+=(_,_)=>{if(!IsVisible){_controlPreview?.Dismiss();_controlPreview=null;if(_controlLive is not null)_controlLive.IsChecked=false;}};
         Loaded+=(_,_)=>RefreshSample();_scene.Loaded+=(_,_)=>{if(_sampleDirty)RefreshSample();};_scene.IsVisibleChanged+=(_,_)=>{if(_scene.IsVisible&&_sampleDirty)RefreshSample();};
     }
     private void CancelSettings(){_previewTimer.Stop();_dock.CancelPreview();_controlPreview?.Dismiss();_controlPreview=null;_dock.ReopenSettings(_dock.Model.Settings.Copy(),CurrentSettingsSection);}
-    private void SaveSettings(){FlushPreview();if(!ValidateColors())return;_draft.Widgets.MergeLive(_widgetBaseline,_dock.Model.Settings.Widgets);_draft.Normalize();if(_dock.CommitSettings(_draft)){_widgetBaseline=_draft.Widgets.Copy();_validation.Text=LocalizedText.Get("设置已保存");}}
+    private void SaveSettings(){FlushPreview();if(!ValidateColors())return;_draft.Normalize();if(_dock.CommitSettings(_draft)){_validation.Text="";ShowSaveSuccess();}}
     // Inset group: title above, porcelain/graphite surface, footnote below.
     private StackPanel Section(Panel parent,string title,string help)
     {
@@ -209,7 +203,7 @@ internal sealed partial class SettingsWindow : SettingsShellWindow
         var values=new Dictionary<string,double>{{"transparency",(1-_draft.Appearance.Opacity)*100},{"corner-radius",_draft.Appearance.CornerRadius},{"border-thickness",_draft.Appearance.BorderThickness},{"border-opacity",_draft.Appearance.BorderOpacity*100},{"shadow-opacity",_draft.Appearance.ShadowOpacity*100},{"shadow-blur",_draft.Appearance.ShadowBlur},{"glass-intensity",_draft.GlassIntensity*100},{"glass-distortion",_draft.GlassDistortion*100},{"glass-frost",_draft.GlassFrost*100},{"glass-transparency",(1-_draft.GlassOpacity)*100},{"glass-highlight",_draft.GlassHighlight*100},{"glass-highlight-width",_draft.GlassHighlightWidth},{"glass-side-darkness",_draft.GlassSideDarkness*100},{"glass-tint",_draft.GlassTint*100}};
         foreach(var p in values)_ranges[p.Key].Value=p.Value;_shadow.IsChecked=_draft.Appearance.ShadowEnabled;_updating=false;RefreshAvailability();ValidateColors();SyncDockInspector();
     }
-    private void QueuePreview(){if(!_ready||_updating)return;RefreshAvailability();if(!_previewTimer.IsEnabled)_previewTimer.Start();}
+    private void QueuePreview(){if(!_ready||_updating)return;ResetSaveFeedback();RefreshAvailability();if(!_previewTimer.IsEnabled)_previewTimer.Start();}
     private void FlushPreview(){_previewTimer.Stop();if(!ValidateColors())return;RefreshAvailability();RefreshSample();RefreshStage();if(_live.IsChecked==true){if(_glassOnlyPreview||CurrentSettingsSection==7)_dock.PreviewGlass(_draft);else _dock.PreviewSettings(_draft);}else _dock.CancelPreview();UpdateControlPreview();_glassOnlyPreview=false;}
     private void UpdateSampleIcons(){if(_ready){RefreshSample();RefreshStage();}}
     private void RefreshInterfacePalette(){ApplySettingsPalette(new Palette(_draft));foreach(var refresh in _overviewRefresh)refresh();RefreshSample();RefreshStage();}

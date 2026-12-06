@@ -11,6 +11,7 @@ using DockForWindows.Views;
 
 internal static class WindowControlAlignmentChecks
 {
+    private static SolidColorBrush Brush(string hex)=>DesignSystem.Brush(DesignSystem.Hex(hex));
     internal static int Run(string output)
     {
         NativeMethods.SetProcessDpiAwarenessContext(-4);
@@ -22,12 +23,12 @@ internal static class WindowControlAlignmentChecks
                 string[] fills = { "#F7D789", "#9CD591", "#F6A099" }, inks = { "#93600C", "#276C28", "#A32E29" };
                 int count = 0;
                 foreach (double scale in new[] { 1d, 1.25, 1.5, 1.6, 1.75, 2 }) for (int i = 0; i < 3; i++) {
-                    var glyph = new WindowControlGlyph(labels[i], WidgetBrushes.Get(inks[i]), WidgetBrushes.Get(fills[i]));
+                    var glyph = new WindowControlGlyph(labels[i], Brush(inks[i]), Brush(fills[i]));
                     glyph.Measure(new Size(28, 28)); glyph.Arrange(new Rect(0, 0, 28, 28)); glyph.UpdateLayout();
                     int size = (int)Math.Ceiling(28 * scale);
                     var bitmap = new RenderTargetBitmap(size, size, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
                     bitmap.Render(glyph);
-                    Point circle = Center(bitmap, WidgetBrushes.Get(fills[i]).Color), symbol = Center(bitmap, WidgetBrushes.Get(inks[i]).Color, WidgetBrushes.Get(fills[i]).Color);
+                    Point circle = Center(bitmap, Brush(fills[i]).Color), symbol = Center(bitmap, Brush(inks[i]).Color, Brush(fills[i]).Color);
                     if (Math.Abs(circle.X - symbol.X) > .55 || Math.Abs(circle.Y - symbol.Y) > .55)
                         throw new Exception($"{labels[i]} at {scale}: circle {circle}, symbol {symbol}");
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));

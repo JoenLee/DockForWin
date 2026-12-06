@@ -16,8 +16,8 @@ public sealed partial class ControlCenterWindow
     private sealed class PlayerParts
     {
         public Grid Root=new();public Border Art=new(){Background=new SolidColorBrush(Color.FromArgb(24,255,255,255))};public Grid CoverSlot=new();
-        public Button Cover=null!,Previous=null!,Play=null!,Next=null!;public TextBlock Title=new(),Artist=new(),Elapsed=new(),Remaining=new();public Slider Progress=new(){Style=ControlCenterTokens.MediaProgress,Minimum=0,Maximum=1};public Slider? Volume;
-        public MediaMarquee TitleMarquee=null!;public long FormattedSecond=-1;public bool Detail;public double CornerRadius=-1,CornerInset=-1;public Size CornerSize;public double Padding;public byte[]? Artwork;public bool HasArtwork;public Size Size;
+        public Button Cover=null!,Previous=null!,Play=null!,Next=null!;public TextBlock Title=new(),Artist=new(),Elapsed=new(),Remaining=new();public Slider Progress=new(){Style=ControlCenterTokens.MediaProgress,Minimum=0,Maximum=1};public Slider? Volume;public MediaLyricsView? Lyrics;
+        public MediaMarquee TitleMarquee=null!;public long FormattedSecond=-1;public bool Detail;public double CornerRadius=-1,CornerInset=-1;public Size CornerSize;public double Padding,ContentInset;public byte[]? Artwork;public bool HasArtwork;public Size Size;
     }
     private double _mediaObservedAt;
     private void UpdateSmoothMediaTimeline()
@@ -26,7 +26,7 @@ public sealed partial class ControlCenterWindow
         void Update(PlayerParts? view){if(view is null||!view.Root.IsVisible||view.Progress.IsMouseCaptureWithin)return;if(view.Progress.Maximum>1&&Math.Abs(view.Progress.Value-seconds)>.015)view.Progress.Value=Math.Min(seconds,view.Progress.Maximum);long second=(long)seconds;if(view.FormattedSecond==second)return;view.FormattedSecond=second;view.Elapsed.Text=MediaTime(TimeSpan.FromSeconds(seconds));view.Remaining.Text="−"+MediaTime(TimeSpan.FromSeconds(state.Duration.TotalSeconds-seconds));}
         Update(_mainPlayer);Update(_detailPlayer);
     }
-    private PlayerParts? _mainPlayer,_detailPlayer;private byte[]? _decodedArtworkBytes;private BitmapImage? _decodedArtwork;
+    private PlayerParts? _mainPlayer,_detailPlayer;private byte[]? _decodedArtworkBytes;private BitmapSource? _decodedArtwork;private System.Threading.Tasks.Task<BitmapSource?>? _artworkDecode;
     private Slider? _cardMediaProgress,_cardPlayerVolume;private TextBlock? _cardElapsed,_cardRemaining;
     private double PlayerPadding(ControlCardShape shape)
     {
@@ -60,10 +60,10 @@ public sealed partial class ControlCenterWindow
             double edge=Math.Max(1,size.Height);root.ColumnDefinitions.Add(new(){Width=new GridLength(edge)});root.ColumnDefinitions.Add(new(){Width=new GridLength(12)});root.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});root.Children.Add(view.CoverSlot);
             var right=new Grid{MinWidth=0};right.RowDefinitions.Add(new(){Height=new GridLength(40)});right.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});right.RowDefinitions.Add(new(){Height=new GridLength(28)});right.RowDefinitions.Add(new(){Height=new GridLength(32)});right.Children.Add(header);Grid.SetRow(keys,2);right.Children.Add(keys);Grid.SetRow(timeline,3);right.Children.Add(timeline);Grid.SetColumn(right,2);root.Children.Add(right);
         }else{
-            double edge=Math.Max(1,Math.Min(size.Width,size.Height-156));root.RowDefinitions.Add(new(){Height=new GridLength(edge)});root.Children.Add(view.CoverSlot);
-            foreach(var row in new[]{new GridLength(1,GridUnitType.Star),new GridLength(40),new GridLength(1,GridUnitType.Star),new GridLength(32),new GridLength(1,GridUnitType.Star),new GridLength(28),new GridLength(1,GridUnitType.Star),new GridLength(28)})root.RowDefinitions.Add(new(){Height=row});
-            Grid.SetRow(header,2);root.Children.Add(header);Grid.SetRow(timeline,4);root.Children.Add(timeline);Grid.SetRow(keys,6);root.Children.Add(keys);
-            var sound=new Grid();sound.ColumnDefinitions.Add(new(){Width=new GridLength(28)});sound.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});sound.ColumnDefinitions.Add(new(){Width=new GridLength(28)});sound.Children.Add(new ControlCenterIcon("Volume"){Width=16,Height=16,Brush=Foreground,VerticalAlignment=VerticalAlignment.Center});view.Volume=new Slider{Minimum=0,Maximum=100,Value=_volume.Value,Style=ControlCenterTokens.MediaProgress};var volume=view.Volume;volume.ValueChanged+=(_,_)=>{if(!_updating&&volume.IsMouseCaptureWithin)_volume.Value=volume.Value;};Grid.SetColumn(volume,1);sound.Children.Add(volume);var outputs=ActionButton("Chevron",LocalizedText.Get("音频输出设备"),()=>OpenModule(ControlModule.AudioOutput),12);Grid.SetColumn(outputs,2);sound.Children.Add(outputs);Grid.SetRow(sound,8);root.Children.Add(sound);
+            double edge=Math.Max(1,Math.Min(size.Width,size.Height-224));view.ContentInset=Math.Max(0,(size.Width-edge)/2);root.ColumnDefinitions.Add(new(){Width=new GridLength(view.ContentInset)});root.ColumnDefinitions.Add(new(){Width=new GridLength(edge)});root.ColumnDefinitions.Add(new(){Width=new GridLength(view.ContentInset)});times.Margin=new Thickness(0);timeline.Height=34;timeline.RowDefinitions[0].Height=new GridLength(18);root.RowDefinitions.Add(new(){Height=new GridLength(edge)});root.Children.Add(view.CoverSlot);
+            foreach(var row in new[]{new GridLength(1,GridUnitType.Star),new GridLength(40),new GridLength(1,GridUnitType.Star),new GridLength(34),new GridLength(1,GridUnitType.Star),new GridLength(36),new GridLength(1,GridUnitType.Star),new GridLength(28)})root.RowDefinitions.Add(new(){Height=row});
+            Grid.SetRow(header,2);root.Children.Add(header);Grid.SetRow(timeline,4);root.Children.Add(timeline);keys.Height=36;foreach(var button in new[]{view.Previous,view.Play,view.Next}){button.Width=button.Height=36;if(button.Content is ControlCenterIcon icon)icon.Width=icon.Height=button==view.Play?27:20;}Grid.SetRow(keys,6);root.Children.Add(keys);
+            var sound=new Grid();sound.ColumnDefinitions.Add(new(){Width=new GridLength(28)});sound.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});sound.ColumnDefinitions.Add(new(){Width=new GridLength(28)});sound.Children.Add(new ControlCenterIcon("Volume"){Width=16,Height=16,Brush=Foreground,VerticalAlignment=VerticalAlignment.Center});view.Volume=new Slider{Minimum=0,Maximum=100,Value=_playerAudio?.Volume??0,Style=ControlCenterTokens.MediaProgress};var volume=view.Volume;volume.ValueChanged+=(_,_)=>{if(!_updating&&volume.IsMouseCaptureWithin)WritePlayerVolume(volume.Value);};Grid.SetColumn(volume,1);sound.Children.Add(volume);var outputs=ActionButton("Chevron",LocalizedText.Get("音频输出设备"),()=>OpenModule(ControlModule.AudioOutput),12);Grid.SetColumn(outputs,2);sound.Children.Add(outputs);Grid.SetRow(sound,8);root.Children.Add(sound);root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new(){Height=new GridLength(36)});view.Lyrics=new MediaLyricsView(command=>_media.Command(command),()=>Animate){Foreground=Foreground};Grid.SetRow(view.Lyrics,10);root.Children.Add(view.Lyrics);foreach(UIElement element in root.Children)Grid.SetColumn(element,1);
         }
         root.Width=size.Width;root.Height=size.Height;return view;
     }
@@ -87,18 +87,30 @@ public sealed partial class ControlCenterWindow
         view.Art.CornerRadius=new CornerRadius();
         view.Art.Clip=ControlCenterTokens.InsetOutline(size,outer,view.Padding,3-Math.Pow(fraction,8));
     }
-    private void UpdatePlayerArtwork(PlayerParts view)
+    private static BitmapSource? DecodePlayerArtwork(byte[]? artwork)
     {
-        byte[]? artwork=_mediaState?.Artwork;if(view.HasArtwork&&ReferenceEquals(view.Artwork,artwork)){UpdatePlayerCorners(view);return;}view.HasArtwork=true;view.Artwork=artwork;
-        if(!ReferenceEquals(_decodedArtworkBytes,artwork)){_decodedArtworkBytes=artwork;_decodedArtwork=null;if(artwork is not null){try{using var stream=new MemoryStream(artwork);var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=768;image.StreamSource=stream;image.EndInit();image.Freeze();_decodedArtwork=image;}catch(Exception ex){_log?.Invoke(LocalizedText.Get("媒体封面"),ex);}}}
-        view.Art.Child=_decodedArtwork is null?new ControlCenterIcon("Media"){Width=20,Height=20,Brush=view.Title.Foreground,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}:new Image{Source=_decodedArtwork,Stretch=Stretch.UniformToFill};UpdatePlayerCorners(view);
+        if(artwork is null)return null;using var stream=new MemoryStream(artwork);var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=768;image.StreamSource=stream;image.EndInit();image.Freeze();return image;
+    }
+    private async void UpdatePlayerArtwork(PlayerParts view)
+    {
+        byte[]? artwork=_mediaState?.Artwork;
+        if(view.HasArtwork&&ReferenceEquals(view.Artwork,artwork)){UpdatePlayerCorners(view);return;}
+        view.HasArtwork=true;view.Artwork=artwork;
+        try{
+            if(_artworkDecode is null||!ReferenceEquals(_decodedArtworkBytes,artwork)){_decodedArtworkBytes=artwork;_artworkDecode=System.Threading.Tasks.Task.Run(()=>DecodePlayerArtwork(artwork));}
+            var task=_artworkDecode;var decoded=await task;
+            if(_closing||!ReferenceEquals(task,_artworkDecode)||!ReferenceEquals(view.Artwork,artwork))return;
+            _decodedArtwork=decoded;
+            view.Art.Child=_decodedArtwork is null?new ControlCenterIcon("Media"){Width=20,Height=20,Brush=view.Title.Foreground,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}:new Image{Source=_decodedArtwork,Stretch=Stretch.UniformToFill};
+            UpdatePlayerCorners(view);
+        }catch(Exception ex){if(!_closing)_log?.Invoke(LocalizedText.Get("媒体封面"),ex);}
     }
     private void UpdatePlayer(PlayerParts view)
     {
         var state=_mediaState;view.Title.Text=string.IsNullOrWhiteSpace(state?.Title)?LocalizedText.Get("未在播放"):state.Title;view.Artist.Text=state?.Artist??"";SetIcon(view.Play,state?.Playing==true?"Pause":"Play");view.Play.IsEnabled=state?.CanPlay==true;view.Previous.IsEnabled=state?.CanPrevious==true;view.Next.IsEnabled=state?.CanNext==true;
-        bool known=state is not null&&state.Duration>TimeSpan.Zero;view.FormattedSecond=-1;view.Progress.IsEnabled=known&&state!.CanSeek;if(!view.Progress.IsMouseCaptureWithin){view.Progress.Maximum=known?Math.Max(1,state!.Duration.TotalSeconds):1;view.Progress.Value=known?Math.Clamp(state!.Position.TotalSeconds,0,view.Progress.Maximum):0;}view.Elapsed.Text=known?MediaTime(state!.Position):state is null?"—:—":LocalizedText.Get("此播放器未提供进度");view.Remaining.Text=known?"−"+MediaTime(TimeSpan.FromSeconds(Math.Max(0,(state!.Duration-state.Position).TotalSeconds))):"";
+        bool known=state is not null&&state.Duration>TimeSpan.Zero;view.FormattedSecond=-1;view.Progress.IsEnabled=known&&state!.CanSeek;if(!view.Progress.IsMouseCaptureWithin){view.Progress.Maximum=known?Math.Max(1,state!.Duration.TotalSeconds):1;view.Progress.Value=known?Math.Clamp(state!.Position.TotalSeconds,0,view.Progress.Maximum):0;}view.Elapsed.Text=known?MediaTime(state!.Position):"—:—";view.Remaining.Text=known?"−"+MediaTime(TimeSpan.FromSeconds(Math.Max(0,(state!.Duration-state.Position).TotalSeconds))):"";
         // A timeline without seeking reads as progress only; say so instead of looking broken.
-        view.Progress.ToolTip=known&&!state!.CanSeek?LocalizedText.Get("此播放器不支持在这里拖动进度"):null;ToolTipService.SetShowOnDisabled(view.Progress,true);
-        if(view.Volume is not null&&!view.Volume.IsMouseCaptureWithin){view.Volume.Value=_volume.Value;view.Volume.IsEnabled=_volume.IsEnabled;}UpdatePlayerArtwork(view);
+        view.Progress.ToolTip=!known?LocalizedText.Get("此播放器未提供进度"):!state!.CanSeek?LocalizedText.Get("此播放器不支持在这里拖动进度"):null;ToolTipService.SetShowOnDisabled(view.Progress,true);
+        if(view.Volume is not null&&!view.Volume.IsMouseCaptureWithin){view.Volume.Value=_playerAudio?.Volume??0;view.Volume.IsEnabled=_playerAudio is not null;view.Volume.ToolTip=LocalizedText.Get(_playerAudio is null?"播放器尚未建立音频会话":"播放器音量");ToolTipService.SetShowOnDisabled(view.Volume,true);}view.Lyrics?.Update(state);UpdatePlayerArtwork(view);
     }
 }

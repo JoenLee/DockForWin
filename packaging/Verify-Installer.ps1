@@ -47,12 +47,12 @@ try{
  if(!$stop.WaitForExit(5000)-or$stop.ExitCode-ne0-or!$active.WaitForExit(12000)){throw 'The isolated application did not close normally.'}
  $active=$null
  $settings=Get-Content -LiteralPath (Join-Path $profile 'settings.json') -Raw|ConvertFrom-Json
- if(@($settings.Widgets.Instances).Count-ne0){throw 'A clean profile contains preplaced desktop widgets.'}
+ if(@($settings.Widgets.Instances | Where-Object { $null -ne $_ }).Count-ne0){throw 'A clean profile contains preplaced desktop widgets.'}
  $system=[Environment]::GetFolderPath('Windows')
  foreach($pin in $settings.Pins){if(!$pin.Target.StartsWith($system,[StringComparison]::OrdinalIgnoreCase)-and$pin.Target-notin@('shell:Downloads','shell:RecycleBinFolder')){throw 'A non-system application was included in the clean default pins.'}}
  $log=Get-Content -LiteralPath (Join-Path $profile 'dock.log') -Raw
  if($log-match'UI 异常|启动失败|Unhandled'){throw 'The bundled application reported a startup error.'}
- $result=[ordered]@{Application=$payload;SHA256=(Get-FileHash -LiteralPath $payload).Hash;StandaloneStartupPassed=$true;WpfSettingsLoaded=$true;FreshDesktopWidgetCount=@($settings.Widgets.Instances).Count;DefaultPinCount=@($settings.Pins).Count;NativeGlassFrameObserved=($log-match'frame=True');WindowsTimeUnmodified=$true;ExistingUserDataUntouched=$true;CheckedAt=[DateTimeOffset]::Now}
+ $result=[ordered]@{Application=$payload;SHA256=(Get-FileHash -LiteralPath $payload).Hash;StandaloneStartupPassed=$true;WpfSettingsLoaded=$true;FreshDesktopWidgetCount=@($settings.Widgets.Instances | Where-Object { $null -ne $_ }).Count;DefaultPinCount=@($settings.Pins).Count;NativeGlassFrameObserved=($log-match'frame=True');WindowsTimeUnmodified=$true;ExistingUserDataUntouched=$true;CheckedAt=[DateTimeOffset]::Now}
  $result|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $root 'result.json') -Encoding utf8
  $result|ConvertTo-Json
 }finally{

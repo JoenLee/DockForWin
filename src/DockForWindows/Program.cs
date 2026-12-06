@@ -49,14 +49,14 @@ public static class Program
             var model = new DockViewModel(settings, store, icons);
             var window = new DockWindow(model, tracker);
             app.MainWindow = window;
-            using var widgets=new WidgetDesktopService(model);
-            using var winterSnow=new WinterSnowService(()=>window.WinterSettings);
             tracker.WindowsChanged += model.UpdateWindows;
             using var trayIcon = CreateTrayIcon();
             using var tray = new Forms.NotifyIcon { Text = LocalizedText.Get("DockForWin · 程序坞"), Icon = trayIcon, Visible = true };
             var faults = new UiFaultPolicy();
+            bool fatalUiFault=false;
             app.DispatcherUnhandledException += (_, e) =>
             {
+                e.Handled=true;if(fatalUiFault)return;
                 store.Log(LocalizedText.Get("UI 异常"), e.Exception);
                 e.Handled = true;
                 string log = Path.Combine(store.DataDirectory, "dock.log");
@@ -66,6 +66,7 @@ public static class Program
                     try { window.RecoverFromUiFault(); tray.ShowBalloonTip(4000, "DockForWindows", LocalizedText.Get("界面出现错误，已关闭出错的面板，程序坞继续运行。详情见日志。"), Forms.ToolTipIcon.Warning); return; }
                     catch (Exception recovery) { store.Log(LocalizedText.Get("界面恢复失败"), recovery); }
                 }
+                fatalUiFault=true;
                 MessageBox.Show(LocalizedText.Get("程序遇到错误，日志：") + log + "\n" + e.Exception.Message, "DockForWindows", MessageBoxButton.OK, MessageBoxImage.Error);
                 app.Shutdown(1);
             };
@@ -73,11 +74,12 @@ public static class Program
             // Clicking the icon opens the settings, where everything else lives; the menu adds the control center and quit.
             var menu = TrayMenu.Create(window.OpenSettings, window.ToggleControlCenter, app.Shutdown,()=>model.Settings);
 
-            tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) window.OpenSettings();else if(e.Button==Forms.MouseButtons.Right)app.Dispatcher.BeginInvoke(()=>TrayMenu.Show(menu),DispatcherPriority.Input); };
+            tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) window.OpenSettings();else if(e.Button==Forms.MouseButtons.Right)app.Dispatcher.BeginInvoke(()=>TrayMenu.Show(menu),DispatcherPriority.Normal); };
             var registration = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(window.Reveal), null, Timeout.Infinite, false);
             var settingsRegistration = ThreadPool.RegisterWaitForSingleObject(settingsSignal, (_, _) => app.Dispatcher.BeginInvoke(window.OpenSettings), null, Timeout.Infinite, false);
             var exitRegistration = ThreadPool.RegisterWaitForSingleObject(exitSignal, (_, _) => app.Dispatcher.BeginInvoke(() => app.Shutdown()), null, Timeout.Infinite, false);
             var controlRegistration=ThreadPool.RegisterWaitForSingleObject(controlSignal,(_,_)=>app.Dispatcher.BeginInvoke(window.ToggleControlCenter),null,Timeout.Infinite,false);
+
             using var taskbarVisibility=new TaskbarVisibilityService(()=>model.Settings.HideTaskbarApplications,(message,error)=>store.Log(message,error));
             using var controlEntry=new ControlCenterEntryService(app.Dispatcher,window.ToggleControlCenter,()=>model.Settings.UseGlassControlCenter,()=>model.Settings.ControlCenter.Hotkey,message=>{store.Log(message);tray.ShowBalloonTip(2500,LocalizedText.Get("控制中心"),message,Forms.ToolTipIcon.Info);});
             void OnSystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => app.Dispatcher.BeginInvoke(() => { window.RefreshSystemAppearance(); window.RefreshSettingsAppearance(); }, DispatcherPriority.Background);
@@ -86,7 +88,6 @@ public static class Program
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
             app.Exit += (_, _) =>
             {
-                widgets.Dispose();
                 window.ControlCenterStateChanged-=controlTaskbar.SetOpen;
                 AwakeService.Shared.Dispose();
                 registration.Unregister(null);
@@ -117,18 +118,9 @@ public static class Program
     private static extern bool AllowSetForegroundWindow(int processId);
     private static Icon CreateTrayIcon()
     {
-        using var bitmap = new Bitmap(32, 32);
-        using var drawing = Graphics.FromImage(bitmap);
-        drawing.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var background = new SolidBrush(Color.FromArgb(44, 57, 82));
-        using var accent = new SolidBrush(Color.FromArgb(117, 172, 255));
-        using var white = new SolidBrush(Color.White);
-        drawing.FillRectangle(background, 1, 9, 30, 20);
-        drawing.FillRectangle(white, 5, 12, 5, 10);
-        drawing.FillRectangle(accent, 13, 6, 6, 16);
-        drawing.FillRectangle(white, 22, 12, 5, 10);
-        nint handle = bitmap.GetHicon();
-        try { using var source = Icon.FromHandle(handle); return (Icon)source.Clone(); }
-        finally { DestroyIcon(handle); }
+        using var stream = typeof(Program).Assembly.GetManifestResourceStream("DockForWindows.Assets.DockForWindows.ico")
+            ?? throw new InvalidOperationException("Application icon is missing.");
+        using var icon = new Icon(stream, 32, 32);
+        return (Icon)icon.Clone();
     }
 }

@@ -1,14 +1,16 @@
-DockForWin 1.0.0
+DockForWin 1.1.0
 
-适用于 64 位 Windows。主要验证环境为 Windows 11；Windows 10 的完整兼容性尚未验证。
-安装包自带 .NET 10 桌面运行环境，无需另装 .NET。
+适用于 64 位 Windows。主要验证环境为 Windows 11，Windows 10 完整兼容性尚未验证。
+EXE 自带 .NET 10 桌面运行环境，无需另装 .NET。便携版解压后运行 DockForWindows.exe，也可直接运行单文件 EXE。
+ZIP 附带第三方许可证。安装版由同一脚本在有 Inno Setup 时生成。
 
-默认安装到当前用户的 %LOCALAPPDATA%\Programs\DockForWin，不需要管理员权限。升级时沿用已有安装目录。
-首次启动不导入开发目录，也不附带任何作者配置、固定应用、桌面小组件、账户或播放记录。
-默认固定项为文件资源管理器、可用时的记事本、下载和回收站，均在使用者电脑上动态解析。
+首次启动使用英文界面、#B65980 强调色和选定的 Dock、控制中心、启动台样式。
+默认 Dock 只固定文件资源管理器、可用时的记事本、下载和回收站；按使用者 Windows 路径动态生成。
+不携带个人固定应用、最近应用、桌面小组件、账号或显示器绑定。
+默认不开启开机自启或接管 Windows 任务栏。
 
-设置与日志位于 %LOCALAPPDATA%\DockForWindows。已有设置会保留；卸载保留用户配置。
-左键点击托盘图标打开设置，右键可退出。控制中心默认快捷键：Ctrl+Win+A。
-时钟读取 Windows 系统时间；普通时钟默认本机时区，世界/城市时钟按所选时区显示。
-系统闹钟没有通用的读取接口，闹钟组件提供 Windows 时钟入口，不伪造闹钟时间。
-更多使用与构建说明：https://github.com/JoenLee/DockForWin/tree/codex/release-v1.0.0
+设置与日志位于 %LOCALAPPDATA%\DockForWindows。已有配置保持不变。
+应用入口位于系统托盘，DockForWin 自身不添加到 Dock 栏。
+左键点击托盘图标打开设置，右键可退出；控制中心默认快捷键 Ctrl+Win+A。
+
+https://github.com/JoenLee/DockForWin/releases/tag/v1.1.0

@@ -18,21 +18,20 @@ internal partial class SettingsShellWindow
     private void RegisterOverviewPages()
     {
         _pages.Register("dashboard",8,LocalizedText.Get("概览"),false,BuildDashboard);
-        _pages.Register("widgets",9,LocalizedText.Get("桌面小组件"),false,BuildWidgetHome);
-        _pages.Register("widget-gallery",9,LocalizedText.Get("小组件样式与数据"),true,()=>_widgetGallery??=new WidgetGalleryPage(_draft.Widgets));
         _pages.Register("performance",10,LocalizedText.Get("性能"),true,BuildPerformance);
-        _pages.Register("general",11,LocalizedText.Get("通用设置"),false,()=>{
-            // The tab names the page; preferences that are a single control live right here instead of a page each.
-            var (page,body)=Page(LocalizedText.Get("通用"),"");body.Margin=new Thickness(DesignSystem.PageInset,10,DesignSystem.PageInset,28);var group=Group(body,LocalizedText.Get("偏好"));BuildGeneralPreferences(group);
-            var more=Group(body,LocalizedText.Get("关于与诊断"));OverviewLink(more,LocalizedText.Get("性能"),LocalizedText.Get("当前进程的内存快照"),"performance");OverviewLink(more,LocalizedText.Get("关于 DockForWin"),LocalizedText.Get("版本 ")+typeof(SettingsShellWindow).Assembly.GetName().Version?.ToString(3),"about");return page;
-        });
+        _pages.Register("general",11,LocalizedText.Get("通用设置"),false,BuildGeneralPage);
         _pages.Register("about",12,LocalizedText.Get("关于"),true,BuildAbout);
         _pages.Navigated+=()=>{foreach(var refresh in _overviewRefresh)refresh();};
+    }
+    protected virtual FrameworkElement BuildGeneralPage()
+    {
+        var (page,body)=Page(LocalizedText.Get("通用"),"");body.Margin=new Thickness(DesignSystem.PageInset,10,DesignSystem.PageInset,28);BuildGeneralPreferences(body);
+        var more=Group(body,LocalizedText.Get("关于与诊断"));OverviewLink(more,LocalizedText.Get("性能"),"","performance");OverviewLink(more,LocalizedText.Get("关于 DockForWin"),"","about");return page;
     }
     private static string ThemeName(DockTheme theme)=>theme switch{DockTheme.Glass=>LocalizedText.Get("液态玻璃"),DockTheme.Light=>LocalizedText.Get("浅色"),DockTheme.Dark=>LocalizedText.Get("深色"),DockTheme.Custom=>LocalizedText.Get("自定义"),_=>LocalizedText.Get("跟随系统")};
     private FrameworkElement BuildDashboard()
     {
-        var (page,body)=Page(LocalizedText.Get("概览"),LocalizedText.Get("程序坞、控制中心与小组件的当前状态"),8);
+        var (page,body)=Page(LocalizedText.Get("概览"),LocalizedText.Get("程序坞与控制中心的当前状态"),8);
         body.Children.Add(DashboardHero());
         var cards=new Grid{Margin=new Thickness(0,0,0,14)};cards.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});cards.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         for(int i=0;i<3;i++)cards.RowDefinitions.Add(new(){Height=GridLength.Auto});
@@ -48,10 +47,9 @@ internal partial class SettingsShellWindow
         }
         Card(0,1,"Options",LocalizedText.Get("控制中心"),()=>_draft.UseGlassControlCenter?LocalizedText.Get("已启用"):LocalizedText.Get("未启用"),"control-center");
         Card(1,3,"Palette",LocalizedText.Get("控制中心材质"),()=>_draft.ControlCenter.MaterialMode==ControlCenterMaterialMode.ClassicBlur?LocalizedText.Get("经典磨砂"):LocalizedText.Get("液态玻璃"),"control-center");
-        Card(2,2,"Calendar",LocalizedText.Get("桌面小组件"),()=>LocalizedText.Get("6 类组件"),"widgets");
-        Card(3,6,"Settings",LocalizedText.Get("开机自启"),()=>_draft.StartWithWindows?LocalizedText.Get("已开启"):LocalizedText.Get("未开启"),"system");
-        Card(4,0,"Desktop",LocalizedText.Get("程序坞外观"),()=>ThemeName(_draft.Theme),"appearance");
-        Card(5,4,"Sparkles",LocalizedText.Get("动画"),()=>_draft.Animations?LocalizedText.Get("已开启"):LocalizedText.Get("已关闭"),"motion");body.Children.Add(cards);
+        Card(2,6,"Settings",LocalizedText.Get("开机自启"),()=>_draft.StartWithWindows?LocalizedText.Get("已开启"):LocalizedText.Get("未开启"),"system");
+        Card(3,0,"Desktop",LocalizedText.Get("程序坞外观"),()=>ThemeName(_draft.Theme),"appearance");
+        Card(4,4,"Sparkles",LocalizedText.Get("动画"),()=>_draft.Animations?LocalizedText.Get("已开启"):LocalizedText.Get("已关闭"),"motion");body.Children.Add(cards);
         var shortcuts=Group(body,LocalizedText.Get("常用操作"));OverviewLink(shortcuts,LocalizedText.Get("管理应用与文件"),LocalizedText.Get("添加应用、文件夹与最近使用"),"apps");OverviewLink(shortcuts,LocalizedText.Get("窗口与系统偏好"),LocalizedText.Get("外观、位置与开机启动"),"general");
         return page;
     }
@@ -117,13 +115,6 @@ internal partial class SettingsShellWindow
         var geometry=new GeometryGroup();
         void Add(Drawing source){if(source is DrawingGroup group)foreach(var child in group.Children)Add(child);else if(source is GeometryDrawing shape&&shape.Brush is SolidColorBrush brush&&brush.Color.A>0)geometry.Children.Add(shape.Geometry);}
         Add(drawing);geometry.Freeze();return geometry;
-    }
-    // Folded, the sidebar keeps the window controls and the category tiles.
-    private void ToggleSidebar()
-    {
-        _collapsed=!_collapsed;_sidebarColumn.Width=new GridLength(_collapsed?84:204);
-        foreach(var (_,text) in _tabs)text.Visibility=_collapsed?Visibility.Collapsed:Visibility.Visible;
-        if(_sidebarToggle is not null){_sidebarToggle.ToolTip=_collapsed?LocalizedText.Get("展开侧边栏"):LocalizedText.Get("收起侧边栏");AutomationProperties.SetName(_sidebarToggle,(string)_sidebarToggle.ToolTip);}
     }
 }
 

@@ -27,9 +27,9 @@ internal static class GlassResourceChecks
                 var create=typeof(DockSurface).Assembly.GetType("DockForWindows.Views.IosStyles")!.GetMethod("Create",BindingFlags.Static|BindingFlags.Public)!;
                 object Palette(DockSettings settings)=>Activator.CreateInstance(paletteType,new object[]{settings})!;
                 var options=new DockSettings{InterfaceTheme=InterfaceTheme.Light,InterfaceStyle=InterfaceStyle.Mono};var palette=Palette(options);
-                var firstStyles=create.Invoke(null,new[]{palette});var sameStyles=create.Invoke(null,new[]{Palette(options.Copy())});Assert(ReferenceEquals(firstStyles,sameStyles),"Same appearance reparsed the style dictionary");
-                long styleBefore=GC.GetAllocatedBytesForCurrentThread();for(int i=0;i<200;i++)create.Invoke(null,new[]{palette});long styleAllocated=GC.GetAllocatedBytesForCurrentThread()-styleBefore;
-                Assert(styleAllocated<65536,"Repeated style access allocated a new dictionary");options.InterfaceStyle=InterfaceStyle.Warm;Assert(!ReferenceEquals(firstStyles,create.Invoke(null,new[]{Palette(options)})),"Appearance change reused the wrong styles");
+                var firstStyles=create.Invoke(null,new object[]{palette,false});var sameStyles=create.Invoke(null,new object[]{Palette(options.Copy()),false});Assert(ReferenceEquals(firstStyles,sameStyles),"Same appearance reparsed the style dictionary");
+                long styleBefore=GC.GetAllocatedBytesForCurrentThread();for(int i=0;i<200;i++)create.Invoke(null,new object[]{palette,false});long styleAllocated=GC.GetAllocatedBytesForCurrentThread()-styleBefore;
+                Assert(styleAllocated<65536,"Repeated style access allocated a new dictionary");options.InterfaceTheme=InterfaceTheme.Dark;Assert(!ReferenceEquals(firstStyles,create.Invoke(null,new object[]{Palette(options),false})),"Appearance change reused the wrong styles");
                 Console.WriteLine($"PASS bounded style reuse for the same appearance; theme change invalidates it; 200 accesses allocated {styleAllocated} bytes");
                 var fake=(IControlCenterConnectivity)Activator.CreateInstance(typeof(ControlMotionChecks).GetNestedType("Connectivity",BindingFlags.NonPublic)!,true)!;
                 center=new ControlCenterWindow(new DockSettings(),connectivity:fake){DismissOnDeactivate=false};center.Show();await Task.Delay(1000);

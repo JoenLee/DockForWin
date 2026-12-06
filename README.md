@@ -1,20 +1,21 @@
-# DockForWin 1.0.0
+# DockForWin 1.1.0
 
-Windows 原生程序坞、液态玻璃控制中心和桌面小组件。使用 C# / WPF / .NET 10。
+Windows 原生程序坞、液态玻璃控制中心、启动台与桌面文件抽屉。使用 C# / WPF / .NET 10。
 
-[下载安装包](https://github.com/JoenLee/DockForWin/releases/tag/v1.0.0) · [详细使用说明](docs/USAGE.md) · [更新记录](CHANGELOG.md)
+[下载安装包](https://github.com/JoenLee/DockForWin/releases/tag/v1.1.0) · [详细使用说明](docs/USAGE.md) · [更新记录](CHANGELOG.md)
 
 ## 安装与首次运行
 
-1. 从 **Releases → v1.0.0** 下载 `DockForWin-Setup-1.0.0-x64.exe`。
-2. 双击安装。新安装默认位置为 `%LOCALAPPDATA%\Programs\DockForWin`，不需要管理员权限；升级沿用已有安装目录。
-3. 从开始菜单打开 **DockForWin**。左键点击托盘图标进入设置，右键可退出。
+1. 从 **Releases → v1.1.0** 下载 `DockForWin-1.1.0-x64.zip`，解压后双击 `DockForWindows.exe`；也可直接下载单文件 `DockForWin-1.1.0-x64.exe`。
+2. 便携版不需要安装或管理员权限，配置保存到 `%LOCALAPPDATA%\DockForWindows`。ZIP 同时附带第三方许可证。
+3. 应用入口只放在系统托盘，DockForWin 自身不会添加到 Dock 栏。左键点击托盘图标进入设置，右键可退出。
 
-安装包已包含 .NET 10 桌面运行环境，无需另装 .NET。面向 x64 Windows，主要验证环境为 Windows 11；声明的 API 下限为 Windows 10 2004，但 Windows 10 的完整兼容性尚未验证。
+发布 EXE 已包含 .NET 10 桌面运行环境，无需另装 .NET。面向 x64 Windows，主要验证环境为 Windows 11；声明的 API 下限为 Windows 10 2004，但 Windows 10 的完整兼容性尚未验证。
 
 **新用户首次启动使用干净的默认配置：**
 
-- 桌面没有预先放置的小组件。
+- 默认语言为 English，设置强调色为 #B65980；Dock、启动台和控制中心沿用 1.1.0 发布时选定的材质、尺寸、圆角和布局。
+- 桌面没有预先放置的小组件；默认不开启开机自启或接管 Windows 任务栏。
 - Dock 只固定文件资源管理器、可用时的记事本、下载和回收站；入口在使用者电脑上动态解析。
 - 不包含作者的软件固定项、账号、播放记录、城市坐标或显示器路径，也不会自动读取开发目录。
 - 已有用户配置会继续保留；升级不会重置你的固定项与桌面布局。
@@ -83,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\packaging\Build-Installer.
 - 亮度、无线网络、蓝牙及部分系统操作取决于硬件、Windows 版本与权限。不可用时显示实际反馈，或打开 Windows 原生设置。
 - 音乐进度拖动、随机与循环取决于播放器向 Windows 暴露的能力；不支持时禁用。
 - Windows 没有通用的系统闹钟读取接口；闹钟组件提供 Windows 时钟入口，不显示虚构的下一次闹钟。
-- 可选的任务栏图标隐藏依赖用户自行配置的 Windhawk；本发行包不携带该工具，不会为此自动下载或接管它。
+- 默认隐藏 Explorer 的任务栏，将开始放在主屏左上角，托盘、控制中心和时钟放在右上角。可在“设置 → 控制中心 → 任务栏”切回系统任务栏。旧版仅隐藏应用图标的选项仍需自行配置 Windhawk。
 - 本首发安装包未做商业代码签名。
 
 第三方字体与图标许可随安装包放在 `Licenses/`。架构说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；维护规范见 [AGENTS.md](AGENTS.md)。
