@@ -1,0 +1,45 @@
+name: Build portable release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      DOTNET_INSTALL_DIR: ${{ github.workspace }}\tools\dotnet
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: Build standalone EXE and licensed ZIP
+        shell: pwsh
+        run: ./packaging/Build-Installer.ps1 -PortableOnly -OutputRoot ./dist/release
+      - name: Verify release defaults and rounded icon
+        shell: pwsh
+        run: |
+          ./tools/dotnet/dotnet.exe run --project tests/DockForWindows.Tests -c Debug -- --verify-release-defaults
+          if ($LASTEXITCODE -ne 0) { throw 'Release checks failed' }
+      - name: Upload and verify release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ([xml](Get-Content src/DockForWindows/DockForWindows.csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $tag = 'v' + $version
+          $files = @("DockForWin-$version-x64.exe", "DockForWin-$version-x64.zip", 'SHA256SUMS.txt')
+          foreach ($name in $files) {
+            gh release upload $tag "dist/release/$name" --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Upload failed: $name" }
+          }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          foreach ($name in $files) {
+            $local = Get-Item "dist/release/$name"
+            $hash = (Get-FileHash $local -Algorithm SHA256).Hash.ToLowerInvariant()
+            $asset = $release.assets | Where-Object name -eq $name
+            if (!$asset -or $asset.state -ne 'uploaded' -or $asset.size -ne $local.Length -or $asset.digest -ne "sha256:$hash") { throw "Asset verification failed: $name" }
+          }
+          gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$($release.id)" -F draft=false -f make_latest=true -f target_commitish=$env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
