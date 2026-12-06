@@ -34,7 +34,8 @@ jobs:
             gh release upload $tag "dist/release/$name" --clobber
             if ($LASTEXITCODE -ne 0) { throw "Upload failed: $name" }
           }
-          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json | Where-Object tag_name -eq $tag | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0 -or !$release) { throw 'Release metadata could not be read' }
           foreach ($name in $files) {
             $local = Get-Item "dist/release/$name"
             $hash = (Get-FileHash $local -Algorithm SHA256).Hash.ToLowerInvariant()
