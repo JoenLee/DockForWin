@@ -31,7 +31,7 @@ internal partial class SettingsShellWindow
     }
     private void RefreshFloatingSidebar()
     {
-        _sidebarOutline.Background=SystemParameters.HighContrast?SystemColors.WindowBrush:Design.Dark?(Brush)Resources["SettingsSidebar"]:Brushes.White;
+        _sidebarOutline.Background=SystemParameters.HighContrast?SystemColors.WindowBrush:(Brush)Resources["SettingsSidebar"];
         _sidebarShadow.Background=_sidebarOutline.Background;
         Resources["SettingsFloatingSidebarInk"]=Resources["SettingsInk"];
         Resources["SettingsFloatingSidebarSelection"]=Resources["SettingsSelection"];

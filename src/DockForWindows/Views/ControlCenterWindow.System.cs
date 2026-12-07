@@ -242,7 +242,7 @@ public sealed partial class ControlCenterWindow
     private void UpdateDetailClip()
     {
         if(_details.ActualWidth<=0||_details.ActualHeight<=0)return;
-        double z=_options.Geometry.ComponentScale,r=DetailPhysicalRadius(_details.RenderSize);double safe=Math.Max(20,ControlCenterTokens.Padding(_options.Geometry.CardPadding))*z,cornerInset=r*(1-1/Math.Sqrt(2)),center=Math.Max(24*z,cornerInset+14*z);_detailHeader.Margin=new Thickness(Math.Max(safe,cornerInset+8*z),center-15*z,center-15*z,0);_detailContent.Margin=new Thickness(Math.Max(safe,cornerInset+8*z),16*z,Math.Max(safe,cornerInset+8*z),20*z);_detailContent.RowDefinitions[0].Height=new GridLength(Math.Max(38*z,center+7*z));
+        double z=_options.Geometry.ComponentScale,r=DetailPhysicalRadius(_details.RenderSize);double safe=Math.Max(20,ControlCenterTokens.Padding(_options.Geometry.CardPadding))*z,cornerInset=r*(1-1/Math.Sqrt(2)),center=Math.Max(24*z,cornerInset+14*z);_detailHeader.Margin=new Thickness(Math.Max(safe,cornerInset+8*z),center-15*z,center-15*z,0);_detailContent.Margin=new Thickness(Math.Max(safe,cornerInset+8*z),16*z,Math.Max(safe,cornerInset+8*z),20*z);_detailContent.RowDefinitions[0].Height=new GridLength(Math.Max(38*z,center+7*z));if(_openKind==ControlModule.Media&&_detailPlayer is not null){double extra=_detailPlayer.ContentInset*z;_detailHeader.Margin=new Thickness(_detailContent.Margin.Left+extra,center-15*z,_detailContent.Margin.Right+extra,0);}
         double half=Math.Min(_details.ActualWidth,_details.ActualHeight)/2;
         _detailSurface.Radius=Math.Clamp(r/half*100,0,99.9);
         _detailSurface.InvalidateVisual();_detailContent.Clip=null;

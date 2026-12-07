@@ -44,7 +44,11 @@ internal static class FullSettingsChecks
                 if(preview){window.Title="设置 · DockForWin · 独立预览（隔离配置）";Call(window,"ShowSetting","start-with-windows");await Task.Delay(320);var startup=Find<CheckBox>(window,"start-with-windows");startup.IsEnabled=false;startup.ToolTip="独立预览不修改系统开机启动注册；请在正式设置中调整。";Find<ListBox>(window,"settings-navigation").SelectedIndex=0;window.Closed+=(_,_)=>app.Shutdown();result=0;return;}
                 var nav=Find<ListBox>(window,"settings-navigation");var host=(Grid)Field(window,"_pages");var draft=(DockSettings)Field(window,"_draft");
                 var ranges=(Dictionary<string,Slider>)Field(window,"_ranges");var colors=(Dictionary<string,TextBox>)Field(window,"_colors");var ids=((IEnumerable<string>)Property(window,"SettingsControlIds")).ToHashSet();
-                Assert(nav.Items.Count==8,"new primary navigation registered without losing legacy settings");
+                Assert(nav.Items.Count==9,"launchpad joins the primary navigation without losing legacy settings");
+                nav.SelectedIndex=8;await Task.Delay(200);
+                Assert((string)Property(host,"CurrentKey")=="launchpad"&&ranges.ContainsKey("launchpad-width")&&ranges.ContainsKey("launchpad-frost"),"launchpad page exposes size and material controls");
+                ranges["launchpad-width"].Value=70;
+                Assert(Math.Abs(draft.Launchpad.WidthPercent-70)<.01&&Math.Abs(seed.Launchpad.WidthPercent-62)<.01,"launchpad size edits only the draft");
                 nav.SelectedIndex=0;await Task.Delay(260);
                 Assert((string)Property(host,"CurrentKey")=="dashboard"&&Tree<TextBlock>(window).Any(t=>t.Text=="6 类组件"),"dashboard reports six widget categories");
                 Assert(Tree<Button>(window).Count(b=>System.Text.RegularExpressions.Regex.IsMatch(AutomationProperties.GetAutomationId(b),@"^dashboard-\d$"))==6,"six overview cards use shared surfaces");

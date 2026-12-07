@@ -1,0 +1,21 @@
+{
+  "theme": "",
+  "clickThroughTaskbar": 1,
+  "xamlDiagnosticsHandling": "alert",
+  "controlStyles[0].target": "Taskbar.TaskListButton",
+  "controlStyles[0].styles[0]": "Visibility=Collapsed",
+  "controlStyles[1].target": "Taskbar.TaskListLabeledButton",
+  "controlStyles[1].styles[0]": "Visibility=Collapsed",
+  "controlStyles[2].target": "Taskbar.SearchBoxButton",
+  "controlStyles[2].styles[0]": "Visibility=Collapsed",
+  "controlStyles[3].target": "Taskbar.AugmentedEntryPointButton",
+  "controlStyles[3].styles[0]": "Visibility=Collapsed",
+  "controlStyles[4].target": "Taskbar.ExperienceToggleButton#LaunchListButton[AutomationProperties.AutomationId=TaskViewButton]",
+  "controlStyles[4].styles[0]": "Visibility=Collapsed",
+  "controlStyles[5].target": "Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid > Rectangle#BackgroundFill",
+  "controlStyles[5].styles[0]": "Fill=Transparent",
+  "controlStyles[6].target": "Taskbar.TaskbarFrame > Grid#RootGrid > Taskbar.TaskbarBackground > Grid > Rectangle#BackgroundStroke",
+  "controlStyles[6].styles[0]": "Visibility=Collapsed",
+  "controlStyles[7].target": "Taskbar.TaskbarBackground#BackgroundControl",
+  "controlStyles[7].styles[0]": "Visibility=Collapsed"
+}

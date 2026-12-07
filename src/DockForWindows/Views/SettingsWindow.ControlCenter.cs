@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -18,14 +18,6 @@ internal sealed partial class SettingsWindow
         var window=new ControlCenterWindow(_draft,saveLayout:options=>{_draft.ControlCenter.Modules=options.Modules;_draft.ControlCenter.Pages=options.Pages;_draft.ControlCenter.ActivePageId=options.ActivePageId;_draft.ControlCenter.Geometry.MediaDetailWidth=options.Geometry.MediaDetailWidth;_draft.ControlCenter.Geometry.MediaDetailHeight=options.Geometry.MediaDetailHeight;}){DismissOnDeactivate=false,ShowActivated=false};
         _controlPreview=window;window.Closed+=(_,_)=>{if(_controlPreview==window){_controlPreview=null;if(_controlLive is not null)_controlLive.IsChecked=false;}};window.Show();
     }
-    // Tile colour per module family: connectivity blue, sound pink, light orange, appearance indigo, power green.
-    private static int ModuleTile(ControlModule module)=>module switch{
-        ControlModule.Wifi or ControlModule.Bluetooth or ControlModule.Airplane or ControlModule.MobileHotspot or ControlModule.Projection=>0,
-        ControlModule.Media or ControlModule.Volume or ControlModule.AudioOutput or ControlModule.Microphone or ControlModule.VoiceInput=>4,
-        ControlModule.Brightness or ControlModule.NightLight or ControlModule.Hdr or ControlModule.RefreshRate=>2,
-        ControlModule.DarkMode or ControlModule.Focus=>3,
-        ControlModule.Battery or ControlModule.PowerSaver or ControlModule.Performance or ControlModule.KeepAwake=>5,
-        _=>1};
     private void BuildControlCenterSettings(Panel page)
     {
         var options=_draft.ControlCenter;
@@ -60,22 +52,24 @@ internal sealed partial class SettingsWindow
                 var row=new Grid{MinHeight=50};
                 foreach(var width in new[]{GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto,GridLength.Auto,GridLength.Auto,GridLength.Auto})row.ColumnDefinitions.Add(new(){Width=width});
                 string glyph=ControlCenterIcon.AvailableGlyphs.Contains(item.Glyph)?item.Glyph:item.Module.ToString();
-                var tile=DesignSystem.IconTile(ModuleTile(item.Module),glyph,26);tile.Margin=new Thickness(0,0,12,0);tile.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(tile);
+                var tile=new ControlCenterIcon(glyph){Width=26,Height=26,Margin=new Thickness(0,0,12,0),VerticalAlignment=VerticalAlignment.Center};tile.SetResourceReference(ControlCenterIcon.BrushProperty,"SettingsAccent");AutomationProperties.SetAutomationId(tile,"settings-module-icon-"+item.Module);row.Children.Add(tile);
                 var name=new TextBlock{Text=string.IsNullOrWhiteSpace(item.DisplayName)?ControlCenterCatalog.Name(item.Module):item.DisplayName,FontSize=DesignSystem.Body,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};Grid.SetColumn(name,1);row.Children.Add(name);
                 var shapes=ControlCenterLayout.Shapes(item.Module);var size=new ComboBox{ItemsSource=shapes.Select(ControlCenterCatalog.ShapeName).ToArray(),SelectedIndex=Array.IndexOf(shapes,item.EffectiveShape),MinWidth=96,Margin=new Thickness(12,0,8,0),VerticalAlignment=VerticalAlignment.Center};AutomationProperties.SetName(size,LocalizedText.Get("尺寸"));size.SelectionChanged+=(_,_)=>{if(size.SelectedIndex>=0)item.SetShape(shapes[size.SelectedIndex]);QueuePreview();};Grid.SetColumn(size,2);row.Children.Add(size);
                 void Move(int delta){var order=options.Modules;int from=order.IndexOf(item),to=from;do to+=delta;while(to>=0&&to<order.Count&&!order[to].Visible);if(to<0||to>=order.Count)return;order.RemoveAt(from);order.Insert(to,item);Rebuild();QueuePreview();}
                 var stepper=Stepper(()=>Move(-1),()=>Move(1));stepper.Margin=new Thickness(0,0,6,0);Grid.SetColumn(stepper,3);row.Children.Add(stepper);
                 var fields=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(38,0,0,12)};
-                var more=new Button{Style=(Style)FindResource("SettingsToolButton"),Content=new TextBlock{Text="⋯",FontSize=16,Margin=new Thickness(0,-3,0,0)},ToolTip=LocalizedText.Get("名称、图标、分组与页面"),Margin=new Thickness(0,0,6,0)};AutomationProperties.SetName(more,LocalizedText.Get("自定义 ")+name.Text);more.Click+=(_,_)=>fields.Visibility=fields.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;Grid.SetColumn(more,4);row.Children.Add(more);
+                var more=new Button{Style=(Style)FindResource("SettingsToolButton"),Content=new TextBlock{Text="⋯",FontSize=16,Margin=new Thickness(0,-3,0,0)},ToolTip=LocalizedText.Get("名称、图标、分组与页面"),Margin=new Thickness(0,0,6,0)};AutomationProperties.SetName(more,LocalizedText.Get("自定义 ")+name.Text);more.Click+=(_,_)=>{if(fields.Children.Count==0)BuildFields();fields.Visibility=fields.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;};Grid.SetColumn(more,4);row.Children.Add(more);
                 var visible=new CheckBox{IsChecked=item.Visible,VerticalAlignment=VerticalAlignment.Center};AutomationProperties.SetAutomationId(visible,"module-"+item.Module);AutomationProperties.SetName(visible,name.Text);void Changed(){if(!_ready||_updating)return;item.Visible=visible.IsChecked==true;QueuePreview();Dispatcher.BeginInvoke(Rebuild,System.Windows.Threading.DispatcherPriority.Background);}
                 if(!item.Visible){size.Visibility=Visibility.Collapsed;stepper.Visibility=Visibility.Collapsed;tile.Opacity=.55;name.SetResourceReference(TextBlock.ForegroundProperty,"SettingsMuted");}visible.Checked+=(_,_)=>Changed();visible.Unchecked+=(_,_)=>Changed();Grid.SetColumn(visible,5);row.Children.Add(visible);
                 rows.Children.Add(row);
                 // Disclosure: per-module customisation in a quiet inset well.
+                void BuildFields(){
                 var well=new Border{CornerRadius=new CornerRadius(10),Padding=new Thickness(14,4,14,4),Child=new StackPanel()};well.SetResourceReference(Border.BackgroundProperty,"SettingsQuiet");var wellRows=(StackPanel)well.Child;fields.Children.Add(well);
                 void TextEntry(string title,string current,Action<string> set){var box=new TextBox{Text=current,MaxLength=40,Width=200};AutomationProperties.SetName(box,title);box.LostKeyboardFocus+=(_,_)=>{set(box.Text);QueuePreview();};AddRow(wellRows,LabeledRow(title,box));}
                 TextEntry(LocalizedText.Get("显示名称"),item.DisplayName,v=>item.DisplayName=v);TextEntry(LocalizedText.Get("分组"),item.Group,v=>item.Group=v);
                 var icons=new ComboBox{ItemsSource=new[]{LocalizedText.Get("默认图标")}.Concat(ControlCenterIcon.AvailableGlyphs).ToArray(),SelectedIndex=0,MinWidth=150};if(ControlCenterIcon.AvailableGlyphs.Contains(item.Glyph))icons.SelectedItem=item.Glyph;icons.SelectionChanged+=(_,_)=>{item.Glyph=icons.SelectedIndex==0?"":icons.SelectedItem as string??"";QueuePreview();};AddRow(wellRows,LabeledRow(LocalizedText.Get("图标"),icons));
                 var pages=new ComboBox{ItemsSource=options.Pages.Select(p=>p.Name).ToArray(),SelectedIndex=options.Pages.FindIndex(p=>p.Id==item.PageId),MinWidth=150};pages.SelectionChanged+=(_,_)=>{if(pages.SelectedIndex>=0)item.PageId=options.Pages[pages.SelectedIndex].Id;QueuePreview();};AddRow(wellRows,LabeledRow(LocalizedText.Get("所在页面"),pages));
+                }
                 rows.Children.Add(fields);
             }
         }
@@ -92,9 +86,14 @@ internal sealed partial class SettingsWindow
         Range(proportions,LocalizedText.Get("详情页圆角"),"cc-detail-radius",0,35,geometry.DetailRoundness,"0'%'",v=>geometry.DetailRoundness=v,1,false);
         Range(proportions,LocalizedText.Get("播放器圆角"),"cc-media-radius",0,100,geometry.MediaRoundness,"0'%'",v=>geometry.MediaRoundness=v,.1,false);
         var material=Section(page,LocalizedText.Get("液态玻璃参数"),LocalizedText.Get("默认跟随程序坞，也可以为控制中心单独设置；只在液态玻璃材质下使用。"));
-        Toggle(material,LocalizedText.Get("单独设置控制中心材质"),"control-material-override",options.OverrideMaterial,v=>options.OverrideMaterial=v);
+        var materialOverride=Toggle(material,LocalizedText.Get("单独设置控制中心材质"),"control-material-override",options.OverrideMaterial,v=>options.OverrideMaterial=v);
+        var materialRows=new StackPanel{Visibility=options.OverrideMaterial?Visibility.Visible:Visibility.Collapsed};
+        AutomationProperties.SetAutomationId(materialRows,"control-material-parameters");
+        material.Children.Add(materialRows);
+        void ShowMaterial(){materialRows.Visibility=materialOverride.IsChecked==true?Visibility.Visible:Visibility.Collapsed;}
+        materialOverride.Checked+=(_,_)=>ShowMaterial();materialOverride.Unchecked+=(_,_)=>ShowMaterial();
         void RangeOverride(string label,string id,double min,double max,double value,Action<double> setter,string format,double step=1)
-        {Range(material,label,id,min,max,value,format,setter,step,false);Require(_ranges[id],()=>options.OverrideMaterial&&options.MaterialMode==ControlCenterMaterialMode.LiquidGlass);}
+        {Range(materialRows,label,id,min,max,value,format,setter,step,false);Require(_ranges[id],()=>options.OverrideMaterial&&options.MaterialMode==ControlCenterMaterialMode.LiquidGlass);}
         RangeOverride(LocalizedText.Get("折射强度"),"cc-intensity",0,100,options.Intensity*100,v=>options.Intensity=v/100,"0'%'");
         RangeOverride(LocalizedText.Get("边缘扭曲度"),"cc-distortion",0,100,options.Distortion*100,v=>options.Distortion=v/100,"0'%'");
         RangeOverride(LocalizedText.Get("高斯磨砂"),"cc-frost",0,100,options.Frost*100,v=>options.Frost=v/100,"0'%'",.1);
@@ -109,7 +108,7 @@ internal sealed partial class SettingsWindow
         AddSettingsRow(entry,LabeledRow(LocalizedText.Get("快捷键"),Keycaps(options.Hotkey)));
         var taskbar=Section(page,LocalizedText.Get("任务栏"),"");
         Toggle(taskbar,LocalizedText.Get("隐藏任务栏应用图标"),"hide-taskbar-apps",_draft.HideTaskbarApplications,v=>_draft.HideTaskbarApplications=v);
-        taskbar.Children.Add(RowNote(LocalizedText.Get("保留开始按钮与托盘；任务栏由辅助工具接管，工具不可用时不会生效。")));
+        taskbar.Children.Add(RowNote(LocalizedText.Get("关闭顶角入口后，可用原有辅助工具单独隐藏任务栏应用图标。")));
     }
     // A quiet line under a switch that says what it does, so the switch's own label can stay short.
     private static TextBlock RowNote(string text){var note=Muted(text,new Thickness(0,-6,0,10));return note;}

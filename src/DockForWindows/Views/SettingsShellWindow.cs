@@ -19,8 +19,8 @@ internal partial class SettingsShellWindow:Window
     private readonly DockSettings _draft;
     private readonly Action<DockSettings,int> _review;
     private readonly SettingsPageHost _pages=new();
-    private bool _navigationReady;private readonly string[] _extraSearchTerms=new string[8];
-    private Grid _sidebar=null!;private ColumnDefinition _sidebarColumn=null!;private bool _collapsed;
+    private bool _navigationReady;private readonly string[] _extraSearchTerms=new string[7];
+    private Grid _sidebar=null!;private ColumnDefinition _sidebarColumn=null!;
     private FrameworkElement _shellContent=null!;private Grid _right=null!;
     private Border _searchFrame=null!;private StackPanel _detailBar=null!;private FrameworkElement _sidebarFooter=null!;
     protected DockSettings SharedDraft=>_draft;
@@ -32,16 +32,16 @@ internal partial class SettingsShellWindow:Window
     private readonly TextBlock _noMatches=new(){Text=LocalizedText.Get("没有匹配的设置"),FontSize=12.5,Margin=new Thickness(18,10,12,0),VerticalAlignment=VerticalAlignment.Top,Visibility=Visibility.Collapsed};
     private readonly TextBlock _title=new(){FontFamily=DesignSystem.DisplayFont,FontSize=15,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
     private readonly List<Action> _availability=new();private Button _back=null!,_forward=null!;private bool _syncNavigation;
-    private static readonly string[] Names={LocalizedText.Get("概览"),LocalizedText.Get("控制中心"),LocalizedText.Get("桌面小组件"),LocalizedText.Get("外观与主题"),LocalizedText.Get("动画与交互"),LocalizedText.Get("性能与渲染"),LocalizedText.Get("通用设置"),LocalizedText.Get("关于")};
+    private static readonly string[] Names={LocalizedText.Get("概览"),LocalizedText.Get("控制中心"),LocalizedText.Get("外观与主题"),LocalizedText.Get("动画与交互"),LocalizedText.Get("性能与渲染"),LocalizedText.Get("通用设置"),LocalizedText.Get("关于")};
     // Icon tile per category: colour index into DesignSystem.TileColors and an Ionicons glyph.
-    private static readonly (int Color,string Glyph)[] Tiles={(0,"Grid"),(1,"Options"),(2,"Calendar"),(3,"Palette"),(4,"Sparkles"),(5,"Performance"),(6,"Settings"),(7,"Desktop")};
+    private static readonly (int Color,string Glyph)[] Tiles={(0,"Grid"),(1,"Options"),(3,"Palette"),(4,"Sparkles"),(5,"Performance"),(6,"Settings"),(7,"Desktop")};
     protected static readonly string[] Keys={"appearance","icons","motion","apps","placement","system","interface","control-center"};
     protected static readonly string[] LegacyTitles={LocalizedText.Get("外观与主题"),LocalizedText.Get("图标与倒影"),LocalizedText.Get("动画与交互"),LocalizedText.Get("应用与文件"),LocalizedText.Get("位置与隐藏"),LocalizedText.Get("系统与启动"),LocalizedText.Get("窗口外观"),LocalizedText.Get("控制中心")};
-    private static readonly string[] NavigationKeys={"dashboard","control-center","widgets","appearance","motion","performance","general","about"};
-    private static readonly string[] SearchTerms={LocalizedText.Get("概览 Dashboard 状态 材质 常用"),LocalizedText.Get("面板 模块 布局 缩放"),LocalizedText.Get("桌面 小组件 天气 预报 城市 日历 日程 月历 时钟 提醒 待办 备忘录 笔记 音乐 播放 桌面 实例"),LocalizedText.Get("底板 图标 倒影 颜色 材质 玻璃 阴影"),LocalizedText.Get("波浪 弹跳 缓动"),LocalizedText.Get("CPU GPU 内存 帧率 渲染"),LocalizedText.Get("应用 文件 位置 隐藏 开机 启动 窗口 配色"),LocalizedText.Get("版本 关于")};
+    private static readonly string[] NavigationKeys={"dashboard","control-center","appearance","motion","performance","general","about"};
+    private static readonly string[] SearchTerms={LocalizedText.Get("概览 Dashboard 状态 材质 常用"),LocalizedText.Get("面板 模块 布局 缩放"),LocalizedText.Get("底板 图标 倒影 颜色 材质 玻璃 阴影"),LocalizedText.Get("波浪 弹跳 缓动"),LocalizedText.Get("CPU GPU 内存 帧率 渲染"),LocalizedText.Get("应用 文件 位置 隐藏 开机 启动 窗口 配色"),LocalizedText.Get("版本 关于")};
     protected int CurrentSettingsSection=>_pages.CurrentSection;
-    private static int NavigationIndex(int section)=>section switch{8=>0,7=>1,9=>2,0 or 1=>3,2=>4,10=>5,12=>7,_=>6};
-    private static string SectionKey(int section)=>section switch{8=>"dashboard",9=>"widgets",10=>"performance",11=>"general",12=>"about",_=>Keys[Math.Clamp(section,0,7)]};
+    private static int NavigationIndex(int section)=>section switch{8=>0,7=>1,0 or 1=>2,2=>3,10=>4,12=>6,_=>5};
+    private static string SectionKey(int section)=>section switch{8=>"dashboard",9=>"general",10=>"performance",11=>"general",12=>"about",_=>Keys[Math.Clamp(section,0,7)]};
     // Tile shown in a page header for a page section.
     // Page headers carry the category's line glyph in a soft glass chip (no heavy colour tiles).
     protected static FrameworkElement SectionTile(int section,double size)
@@ -70,9 +70,11 @@ internal partial class SettingsShellWindow:Window
         var root=_right=new Grid();AutomationProperties.SetAutomationId(root,"settings-shell-two-columns");
         root.RowDefinitions.Add(new(){Height=new GridLength(0)});root.RowDefinitions.Add(new(){Height=GridLength.Auto});root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});root.RowDefinitions.Add(new(){Height=GridLength.Auto});
         var shell=new Grid();shell.SetResourceReference(Panel.BackgroundProperty,"SettingsCanvas");
-        shell.SizeChanged+=(_,_)=>UpdateShellOutline(shell);StateChanged+=(_,_)=>UpdateShellOutline(shell);
+        shell.SizeChanged+=(_,_)=>UpdateShellOutline(shell);
+        void RefreshOutline()=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,()=>UpdateShellOutline(shell));
+        Loaded+=(_,_)=>RefreshOutline();StateChanged+=(_,_)=>RefreshOutline();DpiChanged+=(_,_)=>RefreshOutline();IsVisibleChanged+=(_,_)=>{if(IsVisible)RefreshOutline();};
         shell.RowDefinitions.Add(new(){Height=new GridLength(TabBarHeight)});shell.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
-        _sidebarColumn=new ColumnDefinition{Width=new GridLength(204)};shell.ColumnDefinitions.Add(_sidebarColumn);shell.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        _sidebarColumn=new ColumnDefinition{Width=new GridLength(88)};shell.ColumnDefinitions.Add(_sidebarColumn);shell.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
         Grid.SetRow(root,0);Grid.SetRowSpan(root,2);Grid.SetColumn(root,1);shell.Children.Add(root);_shellContent=shell;Content=shell;
         var toolbar=BuildTabBar();Panel.SetZIndex(toolbar,10);Grid.SetColumnSpan(toolbar,2);shell.Children.Add(toolbar);
         _sidebar=BuildSidebar();Grid.SetRow(_sidebar,0);Grid.SetRowSpan(_sidebar,2);Panel.SetZIndex(_sidebar,11);shell.Children.Add(_sidebar);
@@ -91,7 +93,7 @@ internal partial class SettingsShellWindow:Window
         AutomationProperties.SetAutomationId(_noMatches,"settings-shell-search-empty");AutomationProperties.SetAutomationId(_search,"settings-shell-search");
         AutomationProperties.SetAutomationId(_navigation,fullSettings?"settings-navigation":"settings-shell-navigation");
         for(int i=0;i<Names.Length;i++){
-            var item=new ListBoxItem{Content=Names[i],ToolTip=Names[i],Visibility=i==7?Visibility.Collapsed:Visibility.Visible};AutomationProperties.SetAutomationId(item,"settings-shell-category-"+i);AutomationProperties.SetName(item,Names[i]);_navigation.Items.Add(item);
+            var item=new ListBoxItem{Content=Names[i],ToolTip=Names[i],Visibility=i==6?Visibility.Collapsed:Visibility.Visible};AutomationProperties.SetAutomationId(item,"settings-shell-category-"+i);AutomationProperties.SetName(item,Names[i]);_navigation.Items.Add(item);
         }
         if(!fullSettings)for(int i=0;i<8;i++){int section=i;_pages.Register(Keys[i],i,LegacyTitles[i],false,()=>BuildPage(section));}
         RegisterOverviewPages();
@@ -149,7 +151,7 @@ internal partial class SettingsShellWindow:Window
     private void FilterNavigation()
     {
         string query=_search.Text.Trim();int first=-1;
-        for(int i=0;i<Names.Length;i++){bool match=query.Length==0||(Names[i]+SearchTerms[i]+_extraSearchTerms[i]).Contains(query,StringComparison.CurrentCultureIgnoreCase);((ListBoxItem)_navigation.Items[i]).Visibility=match&&(i!=7||query.Length>0)?Visibility.Visible:Visibility.Collapsed;if(match&&first<0)first=i;}
+        for(int i=0;i<Names.Length;i++){bool match=query.Length==0||(Names[i]+SearchTerms[i]+_extraSearchTerms[i]).Contains(query,StringComparison.CurrentCultureIgnoreCase);((ListBoxItem)_navigation.Items[i]).Visibility=match&&(i!=6||query.Length>0)?Visibility.Visible:Visibility.Collapsed;if(match&&first<0)first=i;}
         if(first>=0&&_navigation.SelectedItem is ListBoxItem selected&&selected.Visibility!=Visibility.Visible)_navigation.SelectedIndex=first;
         _noMatches.Visibility=first<0?Visibility.Visible:Visibility.Collapsed;
         UpdateSelection(false);

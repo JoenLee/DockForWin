@@ -13,7 +13,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AssemblyName>DockForWindows</AssemblyName>
-    <Version>0.6.0</Version>
+    <Version>1.1.0</Version>
     <Product>DockForWin</Product>
     <Description>Windows 程序坞</Description>
     <ApplicationIcon>Assets\DockForWindows.ico</ApplicationIcon>
@@ -26,4 +26,11 @@
   <ItemGroup><PackageReference Include="System.Management" Version="10.0.0" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="DockForWindows.Tests" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Resources\Strings.en-US.json" WithCulture="false" LogicalName="DockForWindows.Resources.Strings.en-US.json" /></ItemGroup>
+  <ItemGroup><Content Include="../../docs/AtriumMediaReference.LICENSE.txt" Link="AtriumMediaReference.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="../../docs/DaozaiMediaReference.LICENSE.txt" Link="docs/DaozaiMediaReference.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Compile Remove="Views/Widget*.cs;Views/FigmaWidget*.cs;Views/SettingsShellWindow.WidgetHome.cs;Services/Widget*.cs;Services/DesktopWidgetLayers.cs;Models/Widget*.cs;Models/FigmaWidget*.cs;Models/DocumentClockStyles.cs" /></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\ReleaseDefaults.json" LogicalName="DockForWindows.Resources.ReleaseDefaults.json" />
+    <EmbeddedResource Include="Assets\DockForWindows.ico" LogicalName="DockForWindows.Assets.DockForWindows.ico" />
+  </ItemGroup>
 </Project>

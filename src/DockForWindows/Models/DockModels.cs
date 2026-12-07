@@ -65,12 +65,15 @@ public sealed class DockSettings
     public bool UseGlassControlCenter { get; set; } = true;
     public bool HideTaskbarApplications { get; set; }
     public ControlCenterOptions ControlCenter { get; set; } = new();
-    public WidgetOptions Widgets { get; set; } = new();
+    public LaunchpadOptions Launchpad { get; set; } = new();
+    // Inert legacy JSON: retained for configuration compatibility only.
+    public System.Text.Json.JsonElement? Widgets { get; set; }
     public bool Animations { get; set; } = true;
     public bool ShowRunningApps { get; set; } = true;
     public bool ShowRecentApps { get; set; } = true;
     public int RecentLimit { get; set; } = 3;
     public List<PinnedItem> RecentApps { get; set; } = new();
+    public List<LaunchpadGroup> LaunchpadGroups { get; set; } = new();
     public double BounceHeight { get; set; } = 24;
     public double BounceDuration { get; set; } = 760;
     public bool Reflections { get; set; } = true;
@@ -97,7 +100,7 @@ public sealed class DockSettings
         Appearance ??= new();
         Appearance.Normalize();
         ControlCenter ??= new(); ControlCenter.Normalize();
-        Widgets ??= new(); Widgets.Normalize();
+        Launchpad ??= new(); Launchpad.Normalize();
         GlassIntensity = double.IsFinite(GlassIntensity) ? Math.Clamp(GlassIntensity, 0, 1) : .55;
         GlassDistortion = double.IsFinite(GlassDistortion) ? Math.Clamp(GlassDistortion, 0, 1) : .65;
         GlassHighlight = double.IsFinite(GlassHighlight) ? Math.Clamp(GlassHighlight, 0, 1) : .55;
@@ -117,6 +120,7 @@ public sealed class DockSettings
         ReflectionBlur = double.IsFinite(ReflectionBlur) ? Math.Clamp(ReflectionBlur, 0, 8) : 0;
         RecentLimit = Math.Clamp(RecentLimit, 0, 8);
         RecentApps ??= new();
+        LaunchpadGroups = LaunchpadGroup.Copy(LaunchpadGroups);
         RecentApps.RemoveAll(p => p is null || p.Kind != ItemKind.Application || string.IsNullOrWhiteSpace(p.Target));
         if (RecentApps.Count > 8) RecentApps.RemoveRange(8, RecentApps.Count - 8);
         MonitorDevice ??= "";
@@ -142,9 +146,11 @@ public sealed class DockSettings
         var copy = (DockSettings)MemberwiseClone();
         copy.Appearance = Appearance.Copy();
         copy.ControlCenter = ControlCenter.Copy();
-        copy.Widgets = Widgets.Copy();
+        copy.Launchpad = Launchpad.Copy();
+        copy.Widgets = Widgets?.Clone();
         copy.Pins = new List<PinnedItem>(Pins);
         copy.RecentApps = new List<PinnedItem>(RecentApps);
+        copy.LaunchpadGroups = LaunchpadGroup.Copy(LaunchpadGroups);
         return copy;
     }
 
@@ -167,7 +173,8 @@ public sealed class DockSettings
         UseGlassControlCenter = source.UseGlassControlCenter;
         HideTaskbarApplications = source.HideTaskbarApplications;
         ControlCenter = source.ControlCenter.Copy();
-        Widgets = source.Widgets.Copy();
+        Launchpad = source.Launchpad.Copy();
+        Widgets = source.Widgets?.Clone();
         Animations = source.Animations; ShowRunningApps = source.ShowRunningApps;
         ShowRecentApps = source.ShowRecentApps; RecentLimit = source.RecentLimit;
         BounceHeight = source.BounceHeight; BounceDuration = source.BounceDuration;

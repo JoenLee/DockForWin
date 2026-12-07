@@ -48,11 +48,12 @@
   <sys:Double x:Key="SettingsControlShadowOpacity">0.12</sys:Double>
   <sys:Double x:Key="SettingsFloatingShadowOpacity">0.16</sys:Double>
   <sys:Double x:Key="SettingsGlassShadowOpacity">0.09</sys:Double>
-  <CornerRadius x:Key="SettingsCardRadius">12</CornerRadius>
+  <CornerRadius x:Key="SettingsCardRadius">20</CornerRadius>
   <Thickness x:Key="SettingsPagePadding">28,8,28,28</Thickness>
 
   <!-- Inset group: a frosted pane over the window veil, its hairline brighter along the top. -->
   <Style x:Key="SettingsSurface" TargetType="Border">
+    <Setter Property="Padding" Value="2,6"/>
     <Setter Property="CornerRadius" Value="{StaticResource SettingsCardRadius}"/>
     <Setter Property="Background" Value="{DynamicResource SettingsCard}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource SettingsGroupEdge}"/>
@@ -84,12 +85,12 @@
           <Grid SnapsToDevicePixels="True">
             <!-- The shadow is rendered once into this cache instead of on every frame its area is redrawn. -->
             <Grid><Grid.CacheMode><BitmapCache SnapsToDevicePixels="True"/></Grid.CacheMode>
-              <Border x:Name="Body" CornerRadius="14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+              <Border x:Name="Body" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
                 <Border.Effect><DropShadowEffect x:Name="Lift" BlurRadius="7" ShadowDepth="1.5" Direction="270" Color="{DynamicResource SettingsShadowColor}" Opacity="{DynamicResource SettingsControlShadowOpacity}"/></Border.Effect>
               </Border>
             </Grid>
-            <Border x:Name="Sheen" CornerRadius="13" Margin="1" BorderThickness="1" BorderBrush="{DynamicResource SettingsControlSheen}" IsHitTestVisible="False"/>
-            <Border x:Name="State" CornerRadius="14" Background="Transparent" IsHitTestVisible="False"/>
+            <Border x:Name="Sheen" CornerRadius="7" Margin="1" BorderThickness="1" BorderBrush="{DynamicResource SettingsControlSheen}" IsHitTestVisible="False"/>
+            <Border x:Name="State" CornerRadius="8" Background="Transparent" IsHitTestVisible="False"/>
             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
           </Grid>
           <ControlTemplate.Triggers>
@@ -117,9 +118,9 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid SnapsToDevicePixels="True">
-            <Border x:Name="Body" CornerRadius="14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness=".75"/>
-            <Border CornerRadius="13" Margin="1" BorderThickness="0,1,0,0" BorderBrush="#80FFFFFF" IsHitTestVisible="False"/>
-            <Border x:Name="State" CornerRadius="14" Background="Transparent" IsHitTestVisible="False"/>
+            <Border x:Name="Body" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness=".75"/>
+            <Border CornerRadius="7" Margin="1" BorderThickness="0,1,0,0" BorderBrush="#80FFFFFF" IsHitTestVisible="False"/>
+            <Border x:Name="State" CornerRadius="8" Background="Transparent" IsHitTestVisible="False"/>
             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
           </Grid>
           <ControlTemplate.Triggers>
@@ -143,7 +144,7 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="Body" CornerRadius="13" Background="{TemplateBinding Background}">
+          <Border x:Name="Body" CornerRadius="7" Background="{TemplateBinding Background}">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -300,14 +301,10 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid Background="Transparent">
-            <Grid><Grid.CacheMode><BitmapCache SnapsToDevicePixels="True"/></Grid.CacheMode>
-              <Ellipse x:Name="Light" Width="18" Height="18" Fill="{TemplateBinding Background}"><Ellipse.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1" Opacity=".16"/></Ellipse.Effect></Ellipse>
-            </Grid>
-            <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="1"/>
+            <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
           <ControlTemplate.Triggers>
-            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=StackPanel}}" Value="True"><Setter TargetName="Glyph" Property="Opacity" Value="1"/></DataTrigger>
-            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Light" Property="Opacity" Value=".72"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glyph" Property="Opacity" Value=".72"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -447,7 +444,7 @@
                 </Border>
                 <ControlTemplate.Triggers>
                   <Trigger Property="IsSelected" Value="False"><Setter Property="Opacity" Value=".75"/></Trigger>
-                  <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{DynamicResource SettingsOnAccent}"/></Trigger>
+                  <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="Black"/></Trigger>
                   <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True"/><Condition Property="IsSelected" Value="False"/></MultiTrigger.Conditions><Setter Property="Opacity" Value="1"/></MultiTrigger>
                 </ControlTemplate.Triggers>
               </ControlTemplate>
@@ -461,9 +458,11 @@
         <ControlTemplate TargetType="local:SettingsSegmentedControl">
           <Border Background="{DynamicResource SettingsQuiet}" CornerRadius="10" Padding="2">
             <Grid>
-              <!-- Flat: the chosen segment is a solid accent pill, white text, no shadow. -->
-              <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="8" Background="{DynamicResource SettingsAccent}" IsHitTestVisible="False">
+              <!-- Selected segment stays white, with dark text and a soft floating shadow. -->
+              <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="8" Background="White" IsHitTestVisible="False">
                 <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                <Border.CacheMode><BitmapCache SnapsToDevicePixels="True"/></Border.CacheMode>
+                <Border.Effect><DropShadowEffect BlurRadius="7" ShadowDepth="2" Direction="270" Color="Black" Opacity=".2"/></Border.Effect>
               </Border>
               <ItemsPresenter/>
             </Grid>

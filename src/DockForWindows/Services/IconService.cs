@@ -55,19 +55,29 @@ public sealed class IconService : IDisposable
         _worker.SetApartmentState(ApartmentState.STA);
         _worker.Start();
     }
-    public async Task<ImageSource> GetAsync(PinnedItem pin, bool force = false)
+    public async Task<ImageSource> GetAsync(PinnedItem pin, bool force = false, CancellationToken cancellation = default)
     {
+        cancellation.ThrowIfCancellationRequested();
         string key = pin.Kind == ItemKind.RecycleBin ? "recycle-bin" : pin.Target + "|" + pin.ExecutablePath + "|" + pin.ManagedShortcut;
         if (force) _cache.TryRemove(key, out _);
         if (_cache.TryGetValue(key, out var cached)) return cached;
         for (int attempt = 0; attempt < 3 && !_disposed; attempt++)
         {
-            var icon = await RunShellAsync(() => Load(pin));
+            var icon = await RunShellAsync(() => { cancellation.ThrowIfCancellationRequested(); return Load(pin); });
+            cancellation.ThrowIfCancellationRequested();
             if (icon is not null) { _cache[key] = icon; return icon; }
-            if (attempt < 2) await Task.Delay(150 * (attempt + 1));
+            if (attempt < 2) await Task.Delay(150 * (attempt + 1), cancellation);
         }
         return Fallback();
     }
+    public Task<ImageSource?> GetThumbnailAsync(string path, CancellationToken cancellation = default) => RunShellAsync(() =>
+    {
+        cancellation.ThrowIfCancellationRequested();
+        try { return LoadCandidate(new PinnedItem { Target = Path.GetFullPath(path), Kind = ItemKind.Document }, thumbnail: true); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (ArgumentException) { return null; }
+    });
     public Task<T> RunShellAsync<T>(Func<T> action)
     {
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -93,7 +103,7 @@ public sealed class IconService : IDisposable
         }
         return null;
     }
-    private static ImageSource? LoadCandidate(PinnedItem pin)
+    private static ImageSource? LoadCandidate(PinnedItem pin, bool thumbnail = false)
     {
         if (pin.Kind != ItemKind.RecycleBin)
         {
@@ -103,7 +113,7 @@ public sealed class IconService : IDisposable
             {
                 var iid = typeof(IShellItemImageFactory).GUID;
                 SHCreateItemFromParsingName(pin.Target, 0, ref iid, out factory);
-                if (factory.GetImage(new ImageSize { Width = 128, Height = 128 }, 0x5, out bitmap) == 0 && bitmap != 0)
+                if (factory.GetImage(new ImageSize { Width = 128, Height = 128 }, thumbnail ? 0x9u : 0x5u, out bitmap) == 0 && bitmap != 0)
                 {
                     var large = Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
                     large.Freeze(); return large;
@@ -116,6 +126,7 @@ public sealed class IconService : IDisposable
                 if (factory is not null) Marshal.FinalReleaseComObject(factory);
             }
         }
+        if (thumbnail) return null;
         nint handle;
         if (pin.Kind == ItemKind.RecycleBin)
         {

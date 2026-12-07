@@ -29,7 +29,7 @@ public sealed partial class ControlCenterWindow
         if(_detailVisible&&_openKind is {} kind)OpenModule(kind,true);PositionAtTray();
     }
     private readonly AdaptiveGlassAppearance _detailContrast=new();private bool? _detailLight;
-    private bool _pointerPressed;
+
     private static IEnumerable<T> VisualDescendants<T>(DependencyObject root) where T:DependencyObject
     {if(root is T found)yield return found;for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)foreach(var child in VisualDescendants<T>(VisualTreeHelper.GetChild(root,i)))yield return child;}
     private void StyleCloseButton(Button back)
@@ -46,16 +46,10 @@ public sealed partial class ControlCenterWindow
         bool light=ResolveLight(_detailContrast.Luminance,_detailLight);
         if(_detailLight==light)return;_detailLight=light;TextForeground(_details,light?Brushes.White:DarkInk);TextForeground(_detailContent,light?Brushes.White:DarkInk);TextForeground(_detailHeader,light?Brushes.White:DarkInk);
     }
-    private void ObserveBackgroundPress(bool down)
-    {
-        bool fresh=down&&!_pointerPressed;_pointerPressed=down;
-        if(!fresh||!DismissOnDeactivate||!_ready||_closing||_systemDialog||_resizing||_drag is not null||_runtime.Elapsed.TotalSeconds<.5)return;
-        var cursor=System.Windows.Forms.Cursor.Position;BackgroundPress(new Point(cursor.X,cursor.Y));
-    }
     private void BackgroundPress(Point screen)
     {
         if(ControlCenterEntryService.IsDedicatedButton(screen))return;
-        if(_returnPress)return;if(_detailVisible){var detailHit=InputHitTest(PointFromScreen(screen)) as DependencyObject;if(detailHit is not null&&_details.IsAncestorOf(detailHit)&&InInteractive(detailHit))return;ReturnFromBackdrop();return;}
+        if(_returnPress)return;if(_detailVisible){if(!DetailControlAt(screen))BackDetails();return;}
         var hit=InputHitTest(PointFromScreen(screen)) as DependencyObject;if(InInteractive(hit)||hit is not null&&((Grid)_root.Children[0]).IsAncestorOf(hit))return;
         foreach(var card in _modules){var p=card.Surface.PointFromScreen(screen);if(DockSurface.CreateGeometry(card.Surface.RenderSize,card.Surface.Radius,0,card.Surface.CornerExponent).FillContains(p))return;}
         Dismiss();

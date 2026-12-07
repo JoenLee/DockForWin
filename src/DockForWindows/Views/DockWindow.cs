@@ -26,10 +26,9 @@ public sealed partial class DockWindow : Window
     private readonly Grid _root = new();
     private readonly DockStrip _strip = new();
     private readonly ScrollViewer _scroll;
+    private readonly ListScrollMotion _dockScrollMotion;
     private readonly DockSurface _surface = new() { IsHitTestVisible = false };
     private readonly TranslateTransform _slide = new();
-    private readonly TranslateTransform _contactPulse = new();
-    private bool _contactInside;
     private readonly DispatcherTimer _edgeTimer;
     private readonly DispatcherTimer _hideDelay;
     private readonly DispatcherTimer _glassTimer;
@@ -50,6 +49,8 @@ public sealed partial class DockWindow : Window
     private Palette _palette;
     private DockSettings? _previewSettings;
     private DockSettings ViewSettings => _previewSettings ?? _model.Settings;
+    private double DockPlateEdgeInset => ViewSettings.Edge == DockEdge.Bottom ? ViewSettings.EdgeDistance :
+        Math.Max(ViewSettings.EdgeDistance, (DrawerOrbDiameter * 1.08 - (ViewSettings.IconSize + 28) * _fitScale) / 2 + 2);
     private bool _closing;
     private SettingsWindow? _settings;
     private ControlCenterWindow? _controlCenter;
@@ -87,7 +88,7 @@ public sealed partial class DockWindow : Window
         ShowInTaskbar = false; Topmost = true; ShowActivated = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Content = _root;
-        var rootTransforms = new TransformGroup(); rootTransforms.Children.Add(_slide); rootTransforms.Children.Add(_contactPulse); _root.RenderTransform = rootTransforms;
+        _root.RenderTransform = _slide;
         _root.Children.Add(_surface);
         _strip.LayoutTransform = _fitTransform;
         System.Windows.Automation.AutomationProperties.SetAutomationId(_surface, "dock-surface");
@@ -98,7 +99,10 @@ public sealed partial class DockWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Margin = new Thickness(16, 0, 16, 0), CanContentScroll = false, Focusable = false
         };
+        var dockOverscroll=new TranslateTransform();_dockScrollMotion=new ListScrollMotion(_scroll,dockOverscroll);_scroll.Loaded+=(_,_)=>{_scroll.ApplyTemplate();if(_scroll.Template?.FindName("PART_ScrollContentPresenter",_scroll) is ScrollContentPresenter presenter)presenter.RenderTransform=dockOverscroll;};Closed+=(_,_)=>_dockScrollMotion.Stop();_scroll.PreviewMouseDown+=(_,_)=>_dockScrollMotion.Stop();_scroll.SizeChanged+=(_,_)=>_dockScrollMotion.Stop();_scroll.IsVisibleChanged+=(_,_)=>{if(!_scroll.IsVisible)_dockScrollMotion.Stop();};
         _root.Children.Add(_scroll);
+        _slide.Changed += DockSlideChanged;
+        _surface.LayoutUpdated += FollowDrawerOrbLayout;
         _strip.IconSpanChanged += UpdatePlateSpan;
         _scroll.ScrollChanged += (_, _) => UpdatePlateSpan(_strip.IconSpan);
         _strip.AllowDrop = true;
@@ -106,23 +110,25 @@ public sealed partial class DockWindow : Window
         _strip.DragOver += OnDragOver;
         _strip.PreviewMouseWheel += (_, e) =>
         {
+            if(_dockMusic?.IsMouseOver==true){ChangeDockMusicVolume(e.Delta);e.Handled=true;return;}
             if(_windowPreviews?.IsOpen==true){_windowPreviews.Scroll(e.Delta);e.Handled=true;return;}
+            if(ViewSettings.Animations&&!_palette.ReducedMotion){bool horizontal=ViewSettings.Edge==DockEdge.Bottom;if(_dockScrollMotion.Horizontal!=horizontal)_dockScrollMotion.Stop();_dockScrollMotion.Horizontal=horizontal;_dockScrollMotion.Scroll(e.Delta);e.Handled=true;return;}
             if (ViewSettings.Edge == DockEdge.Bottom) _scroll.ScrollToHorizontalOffset(_scroll.HorizontalOffset - e.Delta);
             else _scroll.ScrollToVerticalOffset(_scroll.VerticalOffset - e.Delta);
             e.Handled = true;
         };
         _root.ContextMenu = BuildBackgroundMenu();
+        InitializeDockMusic();
         _model.ItemsRebuilt += Rebuild;
         _model.Error += ShowError;
         _hideDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(850) };
-        _hideDelay.Tick += (_, _) => { _hideDelay.Stop(); if (!IsMouseOver && !_menuOpen && _windowPreviews?.IsOpen!=true && !_dragging && _settings?.IsVisible != true) SetHidden(true); };
+        _hideDelay.Tick += (_, _) => { _hideDelay.Stop(); if (!IsPointerOverDock && !_menuOpen && !IsLaunchpadOpen && _windowPreviews?.IsOpen!=true && !_dragging && _settings?.IsVisible != true) SetHidden(true); };
         _edgeTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(100) };
-        _edgeTimer.Tick += (_, _) => { UpdateDockPopups();CheckFullscreen(); if(!_fullscreenActive && !ContextAutoHide)SetHidden(false); else if(ContextAutoHide && !_hidden && !IsMouseOver && _windowPreviews?.IsOpen!=true && !_hideDelay.IsEnabled)_hideDelay.Start(); CheckEdge(); if (!_hidden) { _strip.SynchronizePointer(); UpdateContactFeedback(); } };
+        _edgeTimer.Tick += (_, _) => { UpdateDockPopups();CheckFullscreen(); if(!_fullscreenActive && !ContextAutoHide)SetHidden(false); else if(ContextAutoHide && !_hidden && !IsPointerOverDock && _windowPreviews?.IsOpen!=true && !_hideDelay.IsEnabled)_hideDelay.Start(); CheckEdge(); if (!_hidden) _strip.SynchronizePointer(); };
         _glassTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
         _glassTimer.Tick += async (_, _) => await UpdateGlassAsync();
-        MouseEnter += (_, _) => { _hideDelay.Stop(); if (!_fullscreenActive) SetHidden(false); UpdateContactFeedback(); };
-        MouseMove += (_, _) => UpdateContactFeedback();
-        MouseLeave += (_, _) => { UpdateContactFeedback(); if (ContextAutoHide || _fullscreenActive) _hideDelay.Start(); };
+        MouseEnter += (_, _) => { _hideDelay.Stop(); if (!_fullscreenActive) SetHidden(false); PreparePopupBackdrops(); };
+        MouseLeave += (_, _) => { if (ContextAutoHide || _fullscreenActive) _hideDelay.Start(); Dispatcher.BeginInvoke(ReleasePopupBackdrops, DispatcherPriority.Background); };
         SourceInitialized += (_, _) =>
         {
             var source = (HwndSource)PresentationSource.FromVisual(this);
@@ -132,10 +138,11 @@ public sealed partial class DockWindow : Window
             long style = (long)NativeMethods.GetWindowLongPtr(handle, -20);
             SetExtendedStyle(handle, new nint(style | 0x08000000 | 0x80));
         };
+        ComposedPopupSurface.Attach(this,_surface);
         Loaded += async (_, _) =>
         {
             Rebuild(); PositionDock();
-            _edgeTimer.Start(); _glassTimer.Start(); _tracker.Start();
+            EnsureDesktopDrawerOrb(); _edgeTimer.Start(); _glassTimer.Start(); _tracker.Start();
             await _model.LoadIconsAsync();
             if (ContextAutoHide) _hideDelay.Start();
         };
@@ -148,6 +155,9 @@ public sealed partial class DockWindow : Window
             _model.Error -= ShowError;
             _settings?.ClosePermanently();
             _controlCenter?.Dismiss();
+            _slide.Changed -= DockSlideChanged;
+            _surface.LayoutUpdated -= FollowDrawerOrbLayout;
+            _drawerOrb?.Close();
         };
         Closing += (_, _) => { _closing = true; _edgeTimer.Stop(); _hideDelay.Stop(); _glassTimer.Stop(); };
         KeyDown += (_, e) => { if (e.Key == Key.Escape) _strip.ResetHover(); };
@@ -213,6 +223,7 @@ public sealed partial class DockWindow : Window
                 foreach (var tile in _strip.Children.OfType<DockTile>())
                     tile.UpdateIndicatorBackdrop(frame, _surface.BackdropScreenBounds, tint, now, ViewSettings.Animations && !_palette.ReducedMotion);
                 UpdateSeparatorBackdrop(frame,_surface.BackdropScreenBounds,tint,now,ViewSettings.Animations&&!_palette.ReducedMotion);
+                UpdateLaunchpadIconContrast(frame, _surface.BackdropScreenBounds, now);
             }
         }
         catch (Exception ex) { if (!_glassErrorLogged) { _model.LogDiagnostic(LocalizedText.Get("玻璃背景采样回退"), ex); _glassErrorLogged = true; } }
@@ -227,6 +238,7 @@ public sealed partial class DockWindow : Window
             handled = true;
         }
         ObserveShellMessage(message,wParam,lParam);
+        if(message==0x0047)ScheduleDesktopDrawerOrb();
         if (message is 0x02E0 or 0x007E or 0x001A) Dispatcher.BeginInvoke(PositionDock, DispatcherPriority.Background);
         return 0;
     }
@@ -235,7 +247,7 @@ public sealed partial class DockWindow : Window
         _palette = new(ViewSettings);
         Rebuild(); PositionDock();
         if (!_fullscreenActive) SetHidden(false);
-        if (ViewSettings.AutoHide && !IsMouseOver && _settings?.IsVisible != true) _hideDelay.Start();
+        if (ViewSettings.AutoHide && !IsPointerOverDock && _settings?.IsVisible != true) _hideDelay.Start();
     }
     public void PreviewSettings(DockSettings draft)
     {
@@ -278,7 +290,7 @@ public sealed partial class DockWindow : Window
     private void Rebuild()
     {
         if (_dragging || _strip.ReorderingOrSettling) return;
-        CloseWindowPreviews();_strip.Children.Clear();_separator=null;_separators.Clear();
+        CloseWindowPreviews();_desktopDrawer?.Close();_desktopDrawer=null;_strip.Children.Clear();_separator=null;_separators.Clear();
         _strip.IconSize = ViewSettings.IconSize;
         _strip.Gap = ViewSettings.Spacing;
         _strip.Magnification = ViewSettings.Magnification;
@@ -289,20 +301,22 @@ public sealed partial class DockWindow : Window
         _strip.Animate = ViewSettings.Animations && !_palette.ReducedMotion;
         _strip.Vertical = ViewSettings.Edge != DockEdge.Bottom;
         _strip.RightEdge = ViewSettings.Edge == DockEdge.Right;
+        _strip.Children.Add(CreateLaunchpadButton());
+        if (_model.DisplayItems.Any()) _strip.Children.Add(CreateDockSeparator());
         bool divided = false,hasRecent=false;
         foreach (var item in _model.DisplayItems)
         {
             if ((!divided && (!item.IsPinned || item.Pin.Kind == ItemKind.RecycleBin))||(item.Pin.Kind==ItemKind.RecycleBin&&hasRecent))
             {
-                divided=true;if(_strip.Children.Count>0){
-                var divider = new Grid { IsHitTestVisible = false };
-                var separator=new Border { Background = _palette.Text.CloneCurrentValue(), Opacity = .35, Width = _strip.Vertical ? ViewSettings.IconSize * .75 : 1, Height = _strip.Vertical ? 1 : ViewSettings.IconSize * .75, VerticalAlignment = _strip.Vertical ? VerticalAlignment.Center : VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = _strip.Vertical ? new Thickness(0) : new Thickness(0, 3 + ViewSettings.IconSize * .125, 0, 0) };divider.Children.Add(separator);RegisterSeparator(separator);
-                DockStrip.SetIsSeparator(divider, true); _strip.Children.Add(divider);}
+                divided=true;if(_strip.Children.OfType<DockTile>().Any()){
+                _strip.Children.Add(CreateDockSeparator());}
 
             }
             if(!item.IsPinned&&item.Pin.Kind!=ItemKind.RecycleBin)hasRecent=true;
+            if(item.Pin.Kind==ItemKind.RecycleBin)AttachDockMusic();
             var tile = new DockTile(item, _palette, ViewSettings);
             tile.MouseEnter+=(_,_)=>QueueWindowPreviews(tile);
+            tile.MouseMove+=(_,_)=>QueueWindowPreviews(tile);
             tile.PreviewMouseWheel+=(_,e)=>{if(_windowPreviews?.IsOpen==true&&_previewCandidate==tile){_windowPreviews.Scroll(e.Delta);e.Handled=true;}};
             tile.Invoked += () => ActivateItem(item, tile);
             tile.ContextMenu = BuildItemMenu(item); DockMenuStyle.PlaceBeside(tile.ContextMenu, ViewSettings.Edge, tile);
@@ -366,21 +380,21 @@ public sealed partial class DockWindow : Window
         _strip.InvalidateMeasure();
         if (IsLoaded) PositionDock();
     }
+    private Grid CreateDockSeparator()
+    {
+        var divider = new Grid { IsHitTestVisible = false };
+        var separator=new Border { Background = _palette.Text.CloneCurrentValue(), Opacity = .35, Width = _strip.Vertical ? ViewSettings.IconSize * .75 : 1, Height = _strip.Vertical ? 1 : ViewSettings.IconSize * .75, VerticalAlignment = _strip.Vertical ? VerticalAlignment.Center : VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = _strip.Vertical ? new Thickness(0) : new Thickness(0, 3 + ViewSettings.IconSize * .125, 0, 0) };divider.Children.Add(separator);RegisterSeparator(separator);
+        DockStrip.SetIsSeparator(divider, true);
+        return divider;
+    }
+
     private void UpdateSurface()
     {
-        _surface.Fill = _palette.Surface;
-        _surface.Stroke = _palette.Line;
-        _surface.StrokeWidth = ViewSettings.Theme == DockTheme.Glass ? 0 : _palette.BorderThickness;
-        _surface.Radius = _palette.CornerRadius;
-        _surface.GlassIntensity = _palette.GlassIntensity;
-        _surface.UseGlass = ViewSettings.Theme == DockTheme.Glass && !SystemParameters.HighContrast;
-        _surface.GlassDistortion = ViewSettings.GlassDistortion;
-        _surface.GlassHighlight = ViewSettings.GlassHighlight; _surface.GlassHighlightWidth = ViewSettings.GlassHighlightWidth; _surface.GlassSideDarkness = ViewSettings.GlassSideDarkness;
-        _surface.GlassTint = ViewSettings.GlassTint; _surface.GlassTintColor = GlassTint.Resolve(ViewSettings);
-        _surface.GlassOpacity = ViewSettings.GlassOpacity; _surface.GlassFrost = ViewSettings.GlassFrost;
-        _surface.GlassGrain = ViewSettings.GlassGrain;
-        _surface.InvalidateVisual();
+        DockPopupGlass.ApplyMaterial(_surface, ViewSettings, _palette);
+        _dockMusic?.SetCorners(_surface.Radius,_surface.CornerExponent);
+        _surface.GlassIntensity = Math.Min(1.15, _surface.GlassIntensity * 1.15);
         _surface.Effect = _palette.ShadowEnabled ? new DropShadowEffect { BlurRadius = _palette.ShadowBlur, ShadowDepth = 5, Opacity = _palette.ShadowOpacity, Color = Colors.Black, RenderingBias = RenderingBias.Performance } : null;
+        UpdateDesktopDrawerMaterial();
     }
     private void ActivateItem(DockItem item, DockTile tile)
     {
@@ -405,7 +419,7 @@ public sealed partial class DockWindow : Window
     {
         var menu = new ContextMenu { FontSize = 13 };
         NativeMenuStyles.Apply(menu,ViewSettings);menu.Opened += (_, _) => { NativeMenuStyles.Apply(menu,ViewSettings);CloseWindowPreviews();_openDockMenu=menu;_menuOpen = true; _hideDelay.Stop();WatchPopupClicks(); };
-        menu.Closed += (_, _) => { if(_openDockMenu==menu)_openDockMenu=null;WatchPopupClicks();_menuOpen = false; if (ViewSettings.AutoHide && !IsMouseOver) _hideDelay.Start(); };
+        menu.Closed += (_, _) => { if(_openDockMenu==menu)_openDockMenu=null;WatchPopupClicks();_menuOpen = false; if (ViewSettings.AutoHide && !IsPointerOverDock) _hideDelay.Start(); };
         return menu;
     }
     private static void AddMenu(ContextMenu menu, string label, Action action)
@@ -480,7 +494,7 @@ public sealed partial class DockWindow : Window
         Reveal();
         if (_settings is not null) { _settings.RestoreFromTray(); return; }
         _settings = new SettingsWindow(this, _palette);
-        _settings.Closed += (_, _) => { _settings = null; CancelPreview(); if (!_closing && ViewSettings.AutoHide && !IsMouseOver) _hideDelay.Start(); };
+        _settings.Closed += (_, _) => { _settings = null; CancelPreview(); if (!_closing && ViewSettings.AutoHide && !IsPointerOverDock) _hideDelay.Start(); };
         _settings.Show(); _settings.Activate();
     }
 
@@ -544,35 +558,37 @@ public sealed partial class DockWindow : Window
             bool vertical = ViewSettings.Edge != DockEdge.Bottom;
             _scroll.Margin = vertical ? new Thickness(0,12,0,12) : new Thickness(16,0,16,0);
             _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _scroll.VerticalScrollBarVisibility = vertical ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
             _scroll.ScrollToHorizontalOffset(0); _scroll.ScrollToVerticalOffset(0);
             _fitTransform.ScaleX = _fitTransform.ScaleY = 1;
             _strip.EdgeDistance = ViewSettings.EdgeDistance;
             _strip.InvalidateMeasure();
             _strip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var screenBounds = _screen.Bounds;
+            // Rotate the same plate at the same scale. A shorter side scrolls along its length.
             double centerAlong = vertical ? screenBounds.Top + screenBounds.Height / 2d : screenBounds.Left + screenBounds.Width / 2d;
-            double symmetricRoom = vertical ? 2 * Math.Min(centerAlong - area.Top, area.Bottom - centerAlong) : 2 * Math.Min(centerAlong - area.Left, area.Right - centerAlong);
-            double available = symmetricRoom / dpi - 64;
-            double desired = vertical ? _strip.DesiredSize.Height : _strip.DesiredSize.Width;
+            double symmetricRoom = vertical ? area.Height : 2 * Math.Min(centerAlong - area.Left, area.Right - centerAlong);
+            double available = symmetricRoom / dpi - 64 - DrawerOrbDiameter - DrawerOrbGap;
+            double reserve=MusicLayoutReserve;double desired = (vertical ? _strip.DesiredSize.Height : _strip.DesiredSize.Width)+reserve;
             _fitScale = Math.Min(1, Math.Max(1, available) / Math.Max(1, desired));
+            if (vertical) _fitScale = Math.Min(_fitScale, Math.Max(.1, (area.Width / dpi - 240 - DrawerPanelGap - 16) / (ViewSettings.IconSize + 28)));
             _fitTransform.ScaleX = _fitTransform.ScaleY = _fitScale;
-            _strip.EdgeDistance = ViewSettings.EdgeDistance / _fitScale;
+            _strip.EdgeDistance = DockPlateEdgeInset / _fitScale;
             _strip.InvalidateMeasure();
             _strip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            Width = Math.Max(100, Math.Min(_strip.DesiredSize.Width + 32, area.Width / dpi - 32));
-            Height = Math.Max(80, Math.Min(_strip.DesiredSize.Height + (vertical ? 24 : 0), area.Height / dpi - 32));
+            Width = Math.Max(100, Math.Min(_strip.DesiredSize.Width + 32+(vertical?0:reserve), area.Width / dpi - 32 - (vertical ? 0 : DrawerOrbDiameter + DrawerOrbGap)));
+            Height = Math.Max(80, Math.Min(_strip.DesiredSize.Height + (vertical ? 24+reserve : 0), area.Height / dpi - 32 - (vertical ? DrawerOrbDiameter + DrawerOrbGap : 0)));
             _surface.Width = vertical ? (ViewSettings.IconSize + 28) * _fitScale : Math.Max(1, Math.Min(Width - 32, (_strip.RestingLength + 16) * _fitScale));
-            _surface.Height = vertical ? Math.Max(1, Math.Min(Height - 24, (_strip.RestingLength + 16 - _strip.ReflectionExtent) * _fitScale)) : (ViewSettings.IconSize + 28) * _fitScale;
+            _surface.Height = vertical ? Math.Max(1, Math.Min(Height - 24, (_strip.RestingLength + 16) * _fitScale)) : (ViewSettings.IconSize + 28) * _fitScale;
             _surface.VerticalAlignment = vertical ? VerticalAlignment.Center : VerticalAlignment.Bottom;
             _surface.HorizontalAlignment = ViewSettings.Edge == DockEdge.Left ? HorizontalAlignment.Left : ViewSettings.Edge == DockEdge.Right ? HorizontalAlignment.Right : HorizontalAlignment.Center;
             // Plate placement is independent of hover scale, lift and reflections.
-            _surface.Margin = ViewSettings.Edge == DockEdge.Left ? new Thickness(ViewSettings.EdgeDistance, 0, 0, 0) : ViewSettings.Edge == DockEdge.Right ? new Thickness(0, 0, ViewSettings.EdgeDistance, 0) : new Thickness(0, 0, 0, ViewSettings.EdgeDistance);
+            _surface.Margin = ViewSettings.Edge == DockEdge.Left ? new Thickness(DockPlateEdgeInset, 0, 0, 0) : ViewSettings.Edge == DockEdge.Right ? new Thickness(0, 0, DockPlateEdgeInset, 0) : new Thickness(0, 0, 0, ViewSettings.EdgeDistance);
             int width = (int)Math.Round(Width * dpi), height = (int)Math.Round(Height * dpi);
-            int x = ViewSettings.Edge == DockEdge.Left ? area.Left : ViewSettings.Edge == DockEdge.Right ? area.Right - width : screenBounds.Left + (screenBounds.Width - width) / 2;
-            int y = vertical ? screenBounds.Top + (screenBounds.Height - height) / 2 : area.Bottom - height;
+            int x = ViewSettings.Edge == DockEdge.Left ? area.Left : ViewSettings.Edge == DockEdge.Right ? area.Right - width : area.Left + (int)Math.Round((area.Width - width - (DrawerOrbDiameter + DrawerOrbGap) * dpi) / 2);
+            int y = vertical ? area.Top + (int)Math.Round((area.Height - height - (DrawerOrbDiameter + DrawerOrbGap) * dpi) / 2) : area.Bottom - height;
             NativeMethods.SetWindowPos(handle, new nint(-1), x, y, width, height, 0x0010);
-            bool remainHidden = _hidden || _fullscreenActive;
+            bool remainHidden = _hidden;_dockMusic?.SetHostActive(!remainHidden);
             _hidden = false; _slide.BeginAnimation(TranslateTransform.XProperty, null); _slide.BeginAnimation(TranslateTransform.YProperty, null);
             _slide.X = _slide.Y = 0;
             _strip.IsHitTestVisible = !remainHidden;
@@ -586,37 +602,42 @@ public sealed partial class DockWindow : Window
                 if (_fullscreenActive) Topmost = false;
             }
             Dispatcher.BeginInvoke(() => UpdatePlateSpan(_strip.IconSpan), DispatcherPriority.Render);
+            PositionDesktopDrawerOrb();
         }
         finally { _positioning = false; }
     }
     private void UpdatePlateSpan(Rect iconSpan)
     {
         if (!IsLoaded || iconSpan.IsEmpty) return;
-        if(ViewSettings.Edge!=DockEdge.Bottom)
-        {
-            var verticalSpan=_strip.TransformToAncestor(_root).TransformBounds(iconSpan);
-            double top=Math.Max(0,verticalSpan.Top-14*_fitScale),height=Math.Min(_root.ActualHeight-top,verticalSpan.Height+28*_fitScale);
-            _surface.VerticalAlignment=VerticalAlignment.Top;_surface.Height=Math.Max(1,height);
-            _surface.Margin=ViewSettings.Edge==DockEdge.Left?new Thickness(ViewSettings.EdgeDistance,top,0,0):new Thickness(0,top,ViewSettings.EdgeDistance,0);
-            return;
-        }
-        // Follow the live icon silhouette with the same 14-DIP padding on both
-        // ends. Vertical placement and window size are untouched by this update.
         var span = _strip.TransformToAncestor(_root).TransformBounds(iconSpan);
-        double plateWidth = Math.Min(_root.ActualWidth, span.Width + 28 * _fitScale);
-        double left = (_root.ActualWidth - plateWidth) / 2;
-        double right = left + plateWidth;
-        if (right <= left) return;
-        _surface.HorizontalAlignment = HorizontalAlignment.Left;
-        if (Math.Abs(_surface.Width - (right - left)) > .02) _surface.Width = right - left;
-        var margin = new Thickness(left, 0, 0, ViewSettings.EdgeDistance);
+        bool vertical = ViewSettings.Edge != DockEdge.Bottom;
+        double room = vertical ? _root.ActualHeight : _root.ActualWidth;
+        double length = Math.Min(room, (vertical ? span.Height : span.Width) + 28 * _fitScale);
+        if (length <= 0) return;
+        double start = (room - length) / 2;
+        var margin = new Thickness(start, 0, 0, ViewSettings.EdgeDistance);
+        if (vertical)
+        {
+            _surface.VerticalAlignment = VerticalAlignment.Top;
+            if (Math.Abs(_surface.Height - length) > .02) _surface.Height = length;
+            margin = ViewSettings.Edge == DockEdge.Left ? new Thickness(DockPlateEdgeInset, start, 0, 0) : new Thickness(0, start, DockPlateEdgeInset, 0);
+        }
+        else
+        {
+            _surface.HorizontalAlignment = HorizontalAlignment.Left;
+            if (Math.Abs(_surface.Width - length) > .02) _surface.Width = length;
+        }
         if (_surface.Margin != margin) _surface.Margin = margin;
+        ScheduleDesktopDrawerOrb();
     }
     private void SetHidden(bool hidden)
     {
         if (!ContextAutoHide && !_fullscreenActive) hidden = false;
+        _dockMusic?.SetHostActive(!hidden);
         if (_hidden == hidden) return;
         _hidden = hidden;
+        if (hidden) { SetDrawerDropExpanded(false); SetDrawerOrbHover(false); }
+        ScheduleDesktopDrawerOrb();
         bool vertical = ViewSettings.Edge != DockEdge.Bottom;
         double displacement = hidden ? (vertical ? Width + 12 : Height + 12) : 0;
         if (ViewSettings.Edge == DockEdge.Left) displacement *= -1;
@@ -628,7 +649,7 @@ public sealed partial class DockWindow : Window
         _root.BeginAnimation(OpacityProperty, null); _root.Opacity = currentOpacity;
         if (ViewSettings.Animations && !_palette.ReducedMotion)
         {
-            var duration = TimeSpan.FromMilliseconds(hidden ? 440 : 540);
+            var duration = TimeSpan.FromMilliseconds((hidden ? 440 : 540) / 1.18);
             var animation = new DoubleAnimation(currentDisplacement, displacement, duration) { EasingFunction = new QuinticEase { EasingMode = hidden ? EasingMode.EaseInOut : EasingMode.EaseOut }, FillBehavior = FillBehavior.HoldEnd };
             animation.Completed += (_, _) => { if (_hidden && _fullscreenActive) Topmost = false; };
             _slide.BeginAnimation(property, animation);
@@ -637,33 +658,6 @@ public sealed partial class DockWindow : Window
         else { _slide.BeginAnimation(property, null); _slide.SetValue(property, displacement); _root.Opacity = hidden ? 0 : 1; if (hidden && _fullscreenActive) Topmost = false; }
         _strip.IsHitTestVisible = !hidden;
         if (hidden) _strip.ResetHover();
-    }
-    private void UpdateContactFeedback()
-    {
-        if (_closing || _hidden || !IsLoaded || PresentationSource.FromVisual(this) is null || _surface.ActualWidth <= 0 || !NativeMethods.GetCursorPos(out var cursor)) return;
-        var point = PointFromScreen(new Point(cursor.X, cursor.Y));
-        var corner = _surface.TranslatePoint(new Point(0, 0), _root);
-        var band = new Rect(corner, _surface.RenderSize);
-        bool inside = band.Contains(point);
-        if (inside && !_contactInside && ViewSettings.Animations && !_palette.ReducedMotion)
-        {
-            _contactPulse.BeginAnimation(TranslateTransform.XProperty, null);
-            _contactPulse.BeginAnimation(TranslateTransform.YProperty, null);
-            _contactPulse.X = _contactPulse.Y = 0;
-            bool vertical = ViewSettings.Edge != DockEdge.Bottom;
-            double direction = ViewSettings.Edge == DockEdge.Left ? 1 : -1;
-            var animation = new DoubleAnimationUsingKeyFrames
-            {
-                Duration = TimeSpan.FromMilliseconds(340),
-                KeyFrames =
-                {
-                    new EasingDoubleKeyFrame(direction, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(100)), new CubicEase { EasingMode = EasingMode.EaseOut }),
-                    new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(340)), new CubicEase { EasingMode = EasingMode.EaseInOut })
-                }
-            };
-            _contactPulse.BeginAnimation(vertical ? TranslateTransform.XProperty : TranslateTransform.YProperty, animation);
-        }
-        _contactInside = inside;
     }
     private void CheckFullscreen()
     {
@@ -687,7 +681,7 @@ public sealed partial class DockWindow : Window
         if (covered == _fullscreenActive || now - _fullscreenCandidateTick < 160) return;
         _fullscreenActive = covered;
         if (covered) SetHidden(true);
-        else { SetHidden(false); if (ViewSettings.AutoHide && !IsMouseOver) _hideDelay.Start(); }
+        else { SetHidden(false); if (ViewSettings.AutoHide && !IsPointerOverDock) _hideDelay.Start(); }
     }
     private void CheckEdge()
     {

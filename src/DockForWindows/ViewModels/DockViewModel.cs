@@ -13,6 +13,7 @@ public sealed class DockViewModel
 {
     private readonly SettingsService _store;
     private readonly IconService _icons;
+    internal IconService ShellIcons => _icons;
     public DockSettings Settings { get; }
     public string DataDirectory => _store.DataDirectory;
     public ObservableCollection<DockItem> Items { get; } = new();
@@ -192,30 +193,40 @@ public sealed class DockViewModel
         }
         catch (Exception ex) { Error?.Invoke(LocalizedText.Get("设置保存失败：") + ex.Message); _store.Log(LocalizedText.Get("保存失败"), ex); return false; }
     }
-    public event Action? WidgetSettingsChanged;
-    private void NotifyWidgets()
-    {
-        try{WidgetSettingsChanged?.Invoke();}catch(Exception ex){_store.Log(LocalizedText.Get("小组件视图更新失败，配置已经保存"),ex);}
-    }
-    public bool TrySaveWidgets(WidgetOptions widgets)
-    {
-        try{var candidate=Settings.Copy();candidate.Widgets=widgets.Copy();candidate.Normalize();candidate.Pins=Items.Where(i=>i.IsPinned).Select(i=>i.Pin).ToList();_store.Save(candidate);Settings.Widgets=candidate.Widgets;NotifyWidgets();return true;}
-        catch(Exception ex){Error?.Invoke(LocalizedText.Get("小组件保存失败，原设置已保留：")+ex.Message);_store.Log(LocalizedText.Get("保存小组件失败"),ex);return false;}
-    }
     public bool TryApplyPreferences(DockSettings draft)
     {
         try
         {
             var candidate = draft.Copy();
+            // Launchpad edits are committed independently of an open settings draft.
+            candidate.LaunchpadGroups = LaunchpadGroup.Copy(Settings.LaunchpadGroups);
             candidate.Pins = Items.Where(i => i.IsPinned).Select(i => i.Pin).ToList();
             candidate.RecentApps = new List<PinnedItem>(Settings.RecentApps);
             candidate.Normalize();
             _store.Save(candidate);
             Settings.ApplyPreferences(candidate);
             Settings.Pins = candidate.Pins;
-            NotifyWidgets();
             return true;
         }
         catch (Exception ex) { Error?.Invoke(LocalizedText.Get("设置保存失败，原设置已保留：") + ex.Message); _store.Log(LocalizedText.Get("保存偏好失败"), ex); return false; }
+    }
+
+    internal bool TrySaveLaunchpadGroups(List<LaunchpadGroup> groups)
+    {
+        try
+        {
+            var candidate = Settings.Copy();
+            candidate.LaunchpadGroups = LaunchpadGroup.Copy(groups);
+            candidate.Pins = Items.Where(item => item.IsPinned).Select(item => item.Pin).ToList();
+            _store.Save(candidate);
+            Settings.LaunchpadGroups = candidate.LaunchpadGroups;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _store.Log("Launchpad", ex);
+            Error?.Invoke(LocalizedText.Get("设置保存失败，原设置已保留：") + ex.Message);
+            return false;
+        }
     }
 }

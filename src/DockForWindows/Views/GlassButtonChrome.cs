@@ -14,10 +14,25 @@ namespace DockForWindows.Views;
 /// </summary>
 public sealed class GlassButtonChrome : Grid
 {
+    // NaN preserves the existing capsule; settings opt into the Dock's radius equation.
+    public static readonly DependencyProperty HighlightsEnabledProperty=DependencyProperty.Register(nameof(HighlightsEnabled),typeof(bool),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(true,Changed));
+    public bool HighlightsEnabled {get=>(bool)GetValue(HighlightsEnabledProperty);set=>SetValue(HighlightsEnabledProperty,value);}
+    public static readonly DependencyProperty RadiusProperty=DependencyProperty.Register(nameof(Radius),typeof(double),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(double.NaN,Changed));
+    public double Radius {get=>(double)GetValue(RadiusProperty);set=>SetValue(RadiusProperty,value);}
+    public static readonly DependencyProperty ElevationProperty=DependencyProperty.Register(nameof(Elevation),typeof(double),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(1d,Changed));
+    public double Elevation {get=>(double)GetValue(ElevationProperty);set=>SetValue(ElevationProperty,value);}
     public static readonly DependencyProperty SurfaceBrushProperty=DependencyProperty.Register(nameof(SurfaceBrush),typeof(Brush),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(Brushes.White,Changed));
     public static readonly DependencyProperty EdgeBrushProperty=DependencyProperty.Register(nameof(EdgeBrush),typeof(Brush),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(Brushes.Transparent,Changed));
     public static readonly DependencyProperty EdgeThicknessProperty=DependencyProperty.Register(nameof(EdgeThickness),typeof(Thickness),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(new Thickness(),Changed));
     public static readonly DependencyProperty InteractionProperty=DependencyProperty.Register(nameof(Interaction),typeof(double),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(0d,Changed));
+    public static readonly DependencyProperty SideDarknessProperty=DependencyProperty.Register(nameof(SideDarkness),typeof(double),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(.32d,Changed));
+    public double SideDarkness {get=>(double)GetValue(SideDarknessProperty);set=>SetValue(SideDarknessProperty,value);}
+    public static readonly DependencyProperty RefractionProperty=DependencyProperty.Register(nameof(Refraction),typeof(double),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(.22d,Changed));
+    public static readonly DependencyProperty DistortionProperty=DependencyProperty.Register(nameof(Distortion),typeof(double),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(.32d,Changed));
+    public double Refraction {get=>(double)GetValue(RefractionProperty);set=>SetValue(RefractionProperty,value);}
+    public double Distortion {get=>(double)GetValue(DistortionProperty);set=>SetValue(DistortionProperty,value);}
+    public static readonly DependencyProperty LiveBackdropProperty=DependencyProperty.Register(nameof(LiveBackdrop),typeof(bool),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(false,Changed));
+    public bool LiveBackdrop {get=>(bool)GetValue(LiveBackdropProperty);set=>SetValue(LiveBackdropProperty,value);}
     // Optional explicit backdrop for hosts that paint an image/gradient behind the control.
     public static readonly DependencyProperty BackdropBrushProperty=DependencyProperty.Register(nameof(BackdropBrush),typeof(Brush),typeof(GlassButtonChrome),new FrameworkPropertyMetadata(null,Changed));
     public Brush SurfaceBrush {get=>(Brush)GetValue(SurfaceBrushProperty);set=>SetValue(SurfaceBrushProperty,value);}
@@ -33,7 +48,7 @@ public sealed class GlassButtonChrome : Grid
     private readonly ImageBrush _input=new(){Stretch=Stretch.Fill};
     private readonly LiquidGlassEffect _lensEffect=new(),_lightEffect=new(){LightingOnly=1};
     private readonly TranslateTransform _edgeOffset=new();
-    private Size _outlineSize;private double _outlineInset=double.NaN;
+    private Size _outlineSize;private double _outlineInset=double.NaN,_outlineRadius=double.NaN;
     private static void Changed(DependencyObject o,DependencyPropertyChangedEventArgs e)=>((GlassButtonChrome)o).Refresh();
     public GlassButtonChrome()
     {
@@ -68,20 +83,32 @@ public sealed class GlassButtonChrome : Grid
         else if(!controlCenter&&_shadow is null){_shadow=new(){Fill=Brushes.Black,Opacity=.10,Outline=_lens.Clip,Effect=new DropShadowEffect{BlurRadius=7,ShadowDepth=2,Opacity=.6,Color=Colors.Black}};Children.Insert(0,_shadow);}
         _lightEffect.SetControlCenterLighting(controlCenter);
         double w=ActualWidth,h=ActualHeight,pad=12;
+        bool dockOutline=double.IsFinite(Radius);double radius=dockOutline?Math.Clamp(Radius,0,100):100;
+        var profile=dockOutline?new Point(0,0):new Point(1,CapsuleBorder.PillExponent);
+        if(_shadow is not null){double elevation=double.IsFinite(Elevation)?Math.Clamp(Elevation,0,4):1;_shadow.Opacity=.10*elevation;if(_shadow.Effect is DropShadowEffect shadow){shadow.BlurRadius=7*Math.Sqrt(elevation);shadow.ShadowDepth=2*elevation;}}
         var dpi=VisualTreeHelper.GetDpi(this);double scale=dpi.DpiScaleX;
         double inset=EdgeThickness.Left/2;
-        if(_lens.Clip is null||_outlineSize!=RenderSize||_outlineInset!=inset){
-            _outlineSize=RenderSize;_outlineInset=inset;
-            var geometry=CapsuleBorder.SmoothOutline(RenderSize);
+        if(_lens.Clip is null||_outlineSize!=RenderSize||_outlineInset!=inset||!_outlineRadius.Equals(Radius)){
+            _outlineSize=RenderSize;_outlineInset=inset;_outlineRadius=Radius;
+            var geometry=dockOutline?DockSurface.CreateGeometry(RenderSize,radius):CapsuleBorder.SmoothOutline(RenderSize);
             _lens.Clip=geometry;_light.Clip=geometry;if(_shadow is not null){_shadow.Outline=geometry;_shadow.InvalidateVisual();}_tint.Outline=geometry;
-            _edge.Outline=CapsuleBorder.SmoothOutline(new Size(Math.Max(0,w-inset*2),Math.Max(0,h-inset*2)));
+            var inner=new Size(Math.Max(0,w-inset*2),Math.Max(0,h-inset*2));
+            double innerRadius=Math.Min(inner.Width,inner.Height)>0?200*Math.Max(0,Math.Min(w,h)*radius/200-inset)/Math.Min(inner.Width,inner.Height):0;
+            _edge.Outline=dockOutline?DockSurface.CreateGeometry(inner,innerRadius):CapsuleBorder.SmoothOutline(inner);
             _edgeOffset.X=_edgeOffset.Y=inset;
         }
         _tint.Fill=SurfaceBrush;_tint.InvalidateVisual();
         bool flat=Window.GetWindow(this) is ControlCenterWindow center&&center.UsesClassicBlur;
-        _lens.Visibility=_light.Visibility=_edge.Visibility=flat?Visibility.Collapsed:Visibility.Visible;
+        _lens.Visibility=flat?Visibility.Collapsed:Visibility.Visible;
+        _light.Visibility=_edge.Visibility=flat||!HighlightsEnabled?Visibility.Collapsed:Visibility.Visible;
         if(_shadow is not null)_shadow.Visibility=flat?Visibility.Collapsed:Visibility.Visible;
         if(flat){_input.ImageSource=null;return;}
+        if(LiveBackdrop&&BackdropBrush is VisualBrush live){
+            _lensEffect.Input=_lightEffect.Input=live;
+            foreach(var effect in new[]{_lensEffect,_lightEffect}){effect.SourceSize=effect.PlateSize=new Point(w*scale,h*scale);effect.PlateOrigin=new Point();effect.Shape=new Point(radius,Refraction);effect.Material=new Point(scale,0);effect.Texture=new Point(0,Distortion);effect.Lighting=new Point(HighlightsEnabled?.95+Interaction:0,2);effect.Sides=new Point(SideDarkness,0);effect.Tint=new Point(0,0);effect.ControlProfile=profile;}
+            _edge.Stroke=EdgeBrush;_edge.StrokeThickness=EdgeThickness.Left;_edge.InvalidateVisual();return;
+        }
+        _lensEffect.Input=_lightEffect.Input=_input;
         BitmapSource bitmap;Point plateOrigin;
         if(Window.GetWindow(this) is IGlassBackdropHost host&&host.GlassBackdrop is BitmapSource frame&&!host.GlassBackdropBounds.IsEmpty)
         {
@@ -104,8 +131,8 @@ public sealed class GlassButtonChrome : Grid
         UpdateEffect(_lensEffect);UpdateEffect(_lightEffect);
         void UpdateEffect(LiquidGlassEffect effect){
             effect.SourceSize=new Point(bitmap.PixelWidth,bitmap.PixelHeight);effect.PlateOrigin=plateOrigin;effect.PlateSize=new Point(w*scale,h*scale);
-            effect.Shape=new Point(100,.22);effect.Material=new Point(scale,0);effect.Texture=new Point(0,.32);effect.Lighting=new Point(.95+Interaction,2);
-            effect.Sides=new Point(.32,0);effect.Tint=new Point(0,0);effect.ControlProfile=new Point(1,CapsuleBorder.PillExponent);
+            effect.Shape=new Point(radius,Refraction);effect.Material=new Point(scale,0);effect.Texture=new Point(0,Distortion);effect.Lighting=new Point(HighlightsEnabled?.95+Interaction:0,2);
+            effect.Sides=new Point(SideDarkness,0);effect.Tint=new Point(0,0);effect.ControlProfile=profile;
         }
         _edge.Stroke=EdgeBrush;_edge.StrokeThickness=EdgeThickness.Left;_edge.InvalidateVisual();
     }

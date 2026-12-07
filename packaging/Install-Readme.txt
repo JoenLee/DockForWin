@@ -1,14 +1,16 @@
-DockForWin 0.6.0
+DockForWin 1.1.0
 
-适用于 Windows 10 2004 及以上的 64 位 Windows。已包含 .NET 桌面运行环境，无需另装运行时。
+适用于 64 位 Windows。主要验证环境为 Windows 11，Windows 10 完整兼容性尚未验证。
+EXE 自带 .NET 10 桌面运行环境，无需另装 .NET。便携版解压后运行 DockForWindows.exe，也可直接运行单文件 EXE。
+ZIP 附带第三方许可证。安装版由同一脚本在有 Inno Setup 时生成。
 
-安装默认位置：D:\DockForWin\App；没有 D 盘时使用当前用户程序目录。默认不创建桌面图标，可以从开始菜单打开程序坞或设置。
+首次启动使用英文界面、#B65980 强调色和选定的 Dock、控制中心、启动台样式。
+默认 Dock 只固定文件资源管理器、可用时的记事本、下载和回收站；按使用者 Windows 路径动态生成。
+不携带个人固定应用、最近应用、桌面小组件、账号或显示器绑定。
+默认不开启开机自启或接管 Windows 任务栏。
 
-首次启动且用户配置不存在时，自动导入 D:\DockForWindows\data 中的现有设置与固定项目，并复制程序坞管理的快捷方式。已有用户配置不会被覆盖。
+设置与日志位于 %LOCALAPPDATA%\DockForWindows。已有配置保持不变。
+应用入口位于系统托盘，DockForWin 自身不添加到 Dock 栏。
+左键点击托盘图标打开设置，右键可退出；控制中心默认快捷键 Ctrl+Win+A。
 
-安装版的配置与日志：%LOCALAPPDATA%\DockForWindows
-卸载会移除安装文件与快捷方式，保留用户配置、原工程和原应用文件。
-
-右键程序坞或托盘图标进入设置。再次启动会唤出已有实例。
-
-本安装包未附带任何个人配置、桌面文件或账户资料。首次启动的配置导入仅在本机进行。
+https://github.com/JoenLee/DockForWin/releases/tag/v1.1.0

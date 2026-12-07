@@ -25,6 +25,7 @@ internal sealed class DockTile : Border
     private bool _attentionActive;
     private readonly bool _animateAttention;
     private readonly bool _darkIconPlate;
+    private readonly DockEdge _edge;
     private readonly Image _image;
     private Image? _reflectionImage;
     private readonly TranslateTransform _bounce = new();
@@ -37,46 +38,55 @@ internal sealed class DockTile : Border
     {
         _animateAttention=settings.Animations&&!palette.ReducedMotion;
         Item = item; Background = Brushes.Transparent; Cursor = Cursors.Hand; Focusable = true; AllowDrop = item.Pin.Kind != ItemKind.RecycleBin;
-        _darkIconPlate = new Palette(new DockSettings { InterfaceTheme = InterfaceTheme.System }).Dark;
+        _darkIconPlate = palette.Dark;
+        _edge = settings.Edge;
+        bool vertical = _edge != DockEdge.Bottom;
         double icon = settings.IconSize;
         bool reflect = AppearancePolicy.ShowReflections(settings) && !SystemParameters.HighContrast;
         double extension = reflect ? icon * settings.ReflectionLength + settings.ReflectionGap + 4 : 0;
-        Width = icon + 12; Height = icon + 12 + extension;
+        Width = icon + 12; Height = icon + 12 + (vertical ? 0 : extension);
         CacheMode = new BitmapCache { RenderAtScale = 1.8, EnableClearType = false };
         AutomationProperties.SetName(this, item.Name);
         var canvas = new Canvas { Width = Width, Height = Height, Background = Brushes.Transparent };
-        var image = new Image { Source = IconPresentation.Normalize(item.Icon,item.Pin.Kind,_darkIconPlate,PreservePlate(item)), Width = icon, Height = icon, Stretch = Stretch.Uniform, RenderTransform = _bounce, IsHitTestVisible = false };
+        var image = new Image { Source = IconPresentation.Normalize(item.Icon,item.Pin.Kind,_darkIconPlate), Width = icon, Height = icon, Stretch = Stretch.Uniform, RenderTransform = _bounce, IsHitTestVisible = false };
         _image = image;
         AutomationProperties.SetAutomationId(image, "dock-icon");
         AutomationProperties.SetName(image, item.Name + LocalizedText.Get("图标"));
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        Canvas.SetLeft(image, 6); Canvas.SetTop(image, 3); canvas.Children.Add(image);
+        Canvas.SetLeft(image, 6); Canvas.SetTop(image, vertical ? 6 : 3); canvas.Children.Add(image);
         _originalIndicatorColor = palette.Indicator is SolidColorBrush indicator ? indicator.Color : Colors.White;
         _indicatorBrush = new SolidColorBrush(_originalIndicatorColor);
         _dot = new Ellipse { Width = 4, Height = 4, Fill = _indicatorBrush, IsHitTestVisible = false };
         AutomationProperties.SetAutomationId(_dot, "dock-running-indicator");
-        Canvas.SetLeft(_dot, (Width - 4) / 2); Canvas.SetTop(_dot, icon + 6); canvas.Children.Add(_dot);
+        Canvas.SetLeft(_dot, vertical ? (_edge == DockEdge.Left ? 0 : icon + 8) : (Width - 4) / 2);
+        Canvas.SetTop(_dot, vertical ? (Height - 4) / 2 : icon + 6); canvas.Children.Add(_dot);
         if (reflect)
         {
             var reflected = new Image { Source = image.Source, Width = icon, Height = icon, Stretch = Stretch.Uniform, RenderTransformOrigin = new Point(.5, .5), IsHitTestVisible = false };
             _reflectionImage = reflected;
             AutomationProperties.SetAutomationId(reflected, "dock-reflection");
             AutomationProperties.SetName(reflected, item.Name + LocalizedText.Get("倒影"));
-            var transforms = new TransformGroup(); transforms.Children.Add(new ScaleTransform(1, -1)); transforms.Children.Add(_mirrorBounce); reflected.RenderTransform = transforms;
+            var transforms = new TransformGroup(); transforms.Children.Add(vertical ? new ScaleTransform(-1, 1) : new ScaleTransform(1, -1)); transforms.Children.Add(_mirrorBounce); reflected.RenderTransform = transforms;
             RenderOptions.SetBitmapScalingMode(reflected, BitmapScalingMode.HighQuality);
             var reflectedCanvas = new Canvas { Width = icon, Height = icon, IsHitTestVisible = false };
             reflectedCanvas.Children.Add(reflected);
+            double length = icon * settings.ReflectionLength;
             var clip = new Border
             {
-                Width = icon, Height = icon * settings.ReflectionLength, Child = reflectedCanvas, ClipToBounds = true,
+                Width = vertical ? length : icon, Height = vertical ? icon : length, Child = reflectedCanvas, ClipToBounds = true,
                 Opacity = settings.ReflectionOpacity, VerticalAlignment = VerticalAlignment.Top,
-                OpacityMask = new LinearGradientBrush(new GradientStopCollection { new(Colors.White, 0), new(Color.FromArgb(0, 255, 255, 255), 1) }, new Point(0, 0), new Point(0, 1)),
+                OpacityMask = new LinearGradientBrush(Colors.White, Colors.Transparent,
+                    _edge == DockEdge.Left ? new Point(1, 0) : new Point(0, 0),
+                    _edge == DockEdge.Left ? new Point(0, 0) : vertical ? new Point(1, 0) : new Point(0, 1)),
                 IsHitTestVisible = false
             };
             // Keep the full mirrored icon above a clipped, fading viewport.
             reflected.VerticalAlignment = VerticalAlignment.Top;
             if (settings.ReflectionBlur > 0) clip.Effect = new BlurEffect { Radius = settings.ReflectionBlur, RenderingBias = RenderingBias.Performance };
-            Canvas.SetLeft(clip, 6); Canvas.SetTop(clip, icon + 12 + settings.ReflectionGap); canvas.Children.Add(clip);
+            if (_edge == DockEdge.Left) reflectedCanvas.HorizontalAlignment = HorizontalAlignment.Right;
+            else reflectedCanvas.HorizontalAlignment = HorizontalAlignment.Left;
+            Canvas.SetLeft(clip, vertical ? (_edge == DockEdge.Left ? -settings.ReflectionGap - length : Width + settings.ReflectionGap) : 6);
+            Canvas.SetTop(clip, vertical ? 6 : icon + 12 + settings.ReflectionGap); canvas.Children.Add(clip);
         }
         Child = canvas; UpdateStatus(); item.PropertyChanged += ItemChanged;
         Loaded+=(_,_)=>{item.PropertyChanged-=ItemChanged;item.PropertyChanged+=ItemChanged;UpdateAttention();};
@@ -84,17 +94,16 @@ internal sealed class DockTile : Border
         ToolTipService.SetInitialShowDelay(this, 400); ToolTipService.SetPlacement(this, System.Windows.Controls.Primitives.PlacementMode.Top);
         // No hover/selection fill. The icon and running dot provide the visual feedback.
     }
-    private static bool PreservePlate(DockItem item)=>item.Name.Contains("GPT",StringComparison.OrdinalIgnoreCase)||item.Pin.AppUserModelId.Contains("OpenAI.ChatGPT",StringComparison.OrdinalIgnoreCase);
     private void ItemChanged(object? sender, PropertyChangedEventArgs e)
     {
         if(e.PropertyName is nameof(DockItem.Windows) or nameof(DockItem.NeedsAttention))UpdateStatus();
-        if (e.PropertyName == nameof(DockItem.Icon)) { _image.Source = IconPresentation.Normalize(Item.Icon,Item.Pin.Kind,_darkIconPlate,PreservePlate(Item)); if (_reflectionImage is not null) _reflectionImage.Source = _image.Source; }
+        if (e.PropertyName == nameof(DockItem.Icon)) { _image.Source = IconPresentation.Normalize(Item.Icon,Item.Pin.Kind,_darkIconPlate); if (_reflectionImage is not null) _reflectionImage.Source = _image.Source; }
     }
     private void UpdateStatus()
     {
         _dot.Visibility = Item.IsRunning||Item.NeedsAttention ? Visibility.Visible : Visibility.Hidden;
         UpdateAttention();
-        ToolTip = Item.Name + (Item.IsRunning ? LocalizedText.Format($" · {Item.Windows.Count} 个窗口") : "") + (!Item.IsPinned ? Item.IsRunning ? LocalizedText.Get(" · 未固定") : LocalizedText.Get(" · 最近使用") : "");
+        ToolTip = Item.IsRunning ? null : Item.Name + (!Item.IsPinned ? LocalizedText.Get(" · 最近使用") : "");
     }
     private void UpdateAttention()
     {
@@ -143,7 +152,9 @@ internal sealed class DockTile : Border
                 new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(milliseconds)), new CubicEase { EasingMode = EasingMode.EaseInOut })
             }
         };
-        _bounce.BeginAnimation(TranslateTransform.YProperty, Create(-1)); _mirrorBounce.BeginAnimation(TranslateTransform.YProperty, Create(1));
+        var axis = _edge == DockEdge.Bottom ? TranslateTransform.YProperty : TranslateTransform.XProperty;
+        double direction = _edge == DockEdge.Left ? 1 : -1;
+        _bounce.BeginAnimation(axis, Create(direction)); _mirrorBounce.BeginAnimation(axis, Create(-direction));
     }
     private sealed class TilePeer : FrameworkElementAutomationPeer, IInvokeProvider
     {

@@ -71,7 +71,7 @@ public sealed partial class ControlCenterWindow : Window,IGlassBackdropHost
         _detailHeader.Margin=new Thickness(0,0,0,6*componentZoom);_detailHeader.MinHeight=30*componentZoom;_detailContent.Children.Add(_detailHeader);
         _detailTitle.FontSize=16*componentZoom;_detailTitle.FontWeight=FontWeights.SemiBold;_detailTitle.VerticalAlignment=VerticalAlignment.Center;_detailTitle.TextTrimming=TextTrimming.CharacterEllipsis;_detailTitle.Margin=new Thickness(0,0,34*componentZoom,0);_detailHeader.Children.Add(_detailTitle);
         _detailRefresh=ActionButton("Refresh",LocalizedText.Get("刷新列表"),RefreshDetailDevices,12,true);_detailRefresh.Width=_detailRefresh.Height=30*componentZoom;_detailRefresh.HorizontalAlignment=HorizontalAlignment.Right;StyleCloseButton(_detailRefresh);_detailHeader.Children.Add(_detailRefresh);_detailRefresh.Visibility=Visibility.Collapsed;
-        _detailScroll=new ScrollViewer{Content=_detailBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,CanContentScroll=false,ClipToBounds=true};InstallShortScrollbars(_detailScroll);
+        _detailScroll=new ScrollViewer{Content=_detailBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,CanContentScroll=false,ClipToBounds=true};InstallShortScrollbars(_detailScroll);SettingsScrollMotion.Attach(_detailScroll,()=>Animate,fadeEdges:false);
         var viewport=new ScrollEdgeFade(_detailScroll);Grid.SetRow(viewport,1);_detailContent.Children.Add(viewport);_details.Children.Add(_detailContent);_detailContent.Children.Remove(_detailHeader);_details.Children.Add(_detailHeader);_detailHeader.VerticalAlignment=VerticalAlignment.Top;_detailContent.RowDefinitions[0].Height=new GridLength(38*componentZoom);_details.RenderTransform=_detailScale;
         _details.SizeChanged+=(_,_)=>UpdateDetailClip();
         _edit=TextButton(LocalizedText.Get("编辑控制"),()=>{_editing=!_editing;SyncCards(false);if(!_editing)PersistLayout();},true);AutomationProperties.SetAutomationId(_edit,"control-center-edit");_add=TextButton(LocalizedText.Get("添加控件"),AddModules,true);
@@ -84,11 +84,11 @@ public sealed partial class ControlCenterWindow : Window,IGlassBackdropHost
         _brightnessDelay.Tick+=async(_,_)=>{_brightnessDelay.Stop();await WriteBrightness();};_poll.Tick+=async(_,_)=>await PollSystem();_stateRefresh.Tick+=async(_,_)=>{_stateRefresh.Stop();await PollSystem();};_connectivity.Changed+=SystemChanged;_media.Changed+=MediaChanged;
         StartEarlyReadings();
         PreviewMouseDown+=HandleCenterDown;AddHandler(Mouse.PreviewMouseUpEvent,new MouseButtonEventHandler(HandleCenterUp),true);PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){if(_resizing||_drag is not null)EndDrag();else if(_detailVisible)BackDetails();else Dismiss();e.Handled=true;}};
-        Loaded+=async(_,_)=>{_ready=true;UpdateLayout();RefreshChrome();PositionAtTray(true);CompositionTarget.Rendering+=OnRendering;_poll.Start();_mediaPoll.Tick+=async(_,_)=>await RefreshMedia();_mediaPoll.Start();_ = SeedFromScreen();_ = CaptureLoop();await Safe(()=>_connectivity.Initialize());await Safe(()=>_media.Initialize());await PollSystem();if(ShowFrameStats){_stats.Visibility=Visibility.Visible;_statsTimer.Tick+=(_,_)=>_stats.Text=_perf.Describe();_statsTimer.Start();}};
+        Loaded+=async(_,_)=>{_ready=true;WatchOutsideClicks();UpdateLayout();RefreshChrome();PositionAtTray(true);CompositionTarget.Rendering+=OnRendering;_poll.Start();_mediaPoll.Tick+=async(_,_)=>await RefreshMedia();_mediaPoll.Start();_ = SeedFromScreen();_ = CaptureLoop();await Safe(()=>_connectivity.Initialize());await Safe(()=>_media.Initialize());await PollSystem();if(ShowFrameStats){_stats.Visibility=Visibility.Visible;_statsTimer.Tick+=(_,_)=>_stats.Text=_perf.Describe();_statsTimer.Start();}};
         SourceInitialized+=(_,_)=>InstallComposedTransparency();
         SourceInitialized+=(_,_)=>HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook((nint h,int message,nint w,nint l,ref bool handled)=>{if(message is 0x7E or 0x2E0)Dispatcher.BeginInvoke(()=>PositionAtTray());return 0;});
-        SizeChanged+=(_,_)=>{if(_ready){PositionAtTray();UpdateInputRegion();RequestSample();}};LocationChanged+=(_,_)=>RequestSample();Closing+=(_,e)=>{if(!_allowClose){e.Cancel=true;Dismiss();}};
-        Closed+=(_,_)=>{_ready=false;_navigationLayer?.Release();_mediaPoll.Stop();CompositionTarget.Rendering-=OnRendering;_poll.Stop();_stateRefresh.Stop();_brightnessDelay.Stop();_connectivity.Changed-=SystemChanged;_media.Changed-=MediaChanged;_rateTrial?.Dispose();_connectivity.Dispose();_media.Dispose();_lifetime.Cancel();_statsTimer.Stop();foreach(var surface in _surfaces)surface.Backdrop=null;_surfaceFrames.Clear();_classicBackdrop?.Release();ReleaseCardFrost();GlassBackdrop=null;_wholeFrame=null;_displayedSample?.Dispose();_displayedSample=null;if(!_busy)_capture.Dispose();};
+        SizeChanged+=(_,_)=>{if(_ready){PositionAtTray();UpdateInputRegion();RequestSample();}};LocationChanged+=(_,_)=>RequestSample();Closing+=(_,e)=>{if(!_allowClose){e.Cancel=true;Dispatcher.BeginInvoke(Dismiss);}};
+        Closed+=(_,_)=>{_ready=false;_outsideClick?.Dispose();_outsideClick=null;_navigationLayer?.Release();_mediaPoll.Stop();CompositionTarget.Rendering-=OnRendering;_poll.Stop();_stateRefresh.Stop();_brightnessDelay.Stop();_connectivity.Changed-=SystemChanged;_media.Changed-=MediaChanged;_rateTrial?.Dispose();_connectivity.Dispose();_media.Dispose();_lifetime.Cancel();_statsTimer.Stop();foreach(var surface in _surfaces)surface.Backdrop=null;_surfaceFrames.Clear();_classicBackdrop?.Release();ReleaseCardFrost();GlassBackdrop=null;_wholeFrame=null;_displayedSample?.Dispose();_displayedSample=null;if(!_busy)_capture.Dispose();};
     }
     private DockSurface Surface(double radius)
     {
@@ -135,9 +135,13 @@ public sealed partial class ControlCenterWindow : Window,IGlassBackdropHost
         double top=double.NaN;int row=-1;foreach(var card in _fromBelow?_modules.OrderByDescending(c=>c.Target.Top):_modules.OrderBy(c=>c.Target.Top)){if(double.IsNaN(top)||Math.Abs(top-card.Target.Top)>1){top=card.Target.Top;row++;}ControlMotion.To(card.Enter,TranslateTransform.YProperty,0,TaskbarSide*16,speed:1.2,delay:Math.Min(.15,row*.03),damping:.8);}
         SettleReveal(true);
     }
+    private double _closeRequestedAt;
     public void Dismiss()
     {
-        if(_closing||_dismissRequested)return;EndDrag();SettleReveal(false);
+        if(_closing)return;
+        _returnPress=false;if(Mouse.Captured==this)ReleaseMouseCapture();
+        if(_dismissRequested){if(_closeRequestedAt<=0)_closeRequestedAt=ControlMotion.Now;else if(ControlMotion.Now-_closeRequestedAt>1)FinishDismiss();return;}
+        _closeRequestedAt=ControlMotion.Now;EndDrag();SettleReveal(false);
     }
 }
 public static class ControlCenterCatalog

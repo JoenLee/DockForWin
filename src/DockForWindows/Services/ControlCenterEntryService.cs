@@ -18,13 +18,22 @@ public sealed class ControlCenterEntryService : IDisposable
     [DllImport("user32.dll")]private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")]private static extern bool RegisterHotKey(nint window,int id,uint modifiers,uint key);
     [DllImport("user32.dll")]private static extern bool UnregisterHotKey(nint window,int id);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern nint FindWindow(string className,string? title);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern nint FindWindowEx(nint parent,nint after,string className,string? title);
+    private readonly Func<bool>? _scanNative;
     private readonly Action<string>? _notify;private readonly Func<string>? _hotkey; private string _registeredHotkey="";
     private readonly Dispatcher _dispatcher;private readonly Action _toggle;private readonly Func<bool> _enabled;private readonly LowLevelMouseHook _mouse;private readonly HwndSource _messages;private readonly DispatcherTimer _refresh;
     internal static Rect AccessoryBounds=Rect.Empty,NetworkAnchor=Rect.Empty;
+    internal static Rect FallbackTrayAnchor()
+    {
+        nint bar=FindWindow("Shell_TrayWnd",null),tray=bar==0?0:FindWindowEx(bar,0,"TrayNotifyWnd",null);
+        if(tray==0||!NativeMethods.GetWindowRect(tray,out var r))return Rect.Empty;
+        double height=r.Bottom-r.Top;
+        return new Rect(r.Left-Math.Min(16,height*.3),r.Top,Math.Max(1,r.Right-r.Left),Math.Max(1,height));
+    }
     internal static event Action<Rect>? NetworkAnchorChanged;
     // Raised after every scan, and when the pointer reaches a taskbar, so the accessory can return above the taskbar.
     internal static event Action? AccessoryRaise;
-    private int _anchorMisses;
     internal static bool IsDedicatedButton(Point point)=>!AccessoryBounds.IsEmpty&&AccessoryBounds.Contains(point);
     // Written on the UI thread, read on the hook thread.
     private volatile Rect[] _targets=Array.Empty<Rect>(),_bars=Array.Empty<Rect>();private volatile bool _intercept;
@@ -35,9 +44,9 @@ public sealed class ControlCenterEntryService : IDisposable
     private bool _disposed,_busy,_swallowUp;
     public bool HotkeyRegistered {get;private set;}
     public bool MouseHookActive=>_mouse.Active;public int TaskbarTargetCount=>_targets.Length;
-    public ControlCenterEntryService(Dispatcher dispatcher,Action toggle,Func<bool> enabled,Func<string>? hotkey=null,Action<string>? notify=null)
+    public ControlCenterEntryService(Dispatcher dispatcher,Action toggle,Func<bool> enabled,Func<string>? hotkey=null,Action<string>? notify=null,Func<bool>? scanNative=null)
     {
-        _dispatcher=dispatcher;_toggle=toggle;_enabled=enabled;_hotkey=hotkey;_notify=notify;_intercept=enabled();
+        _scanNative=scanNative;_dispatcher=dispatcher;_toggle=toggle;_enabled=enabled;_hotkey=hotkey;_notify=notify;_intercept=enabled();
         _messages=new HwndSource(new HwndSourceParameters("DockForWindows.ControlCenter.Messages"){ParentWindow=new nint(-3),Width=0,Height=0,WindowStyle=0});
         _messages.AddHook((nint h,int message,nint w,nint l,ref bool handled)=>{if(message==0x312&&w==0xD0C){handled=true;_toggle();}return 0;});
         UpdateHotkey();
@@ -46,29 +55,30 @@ public sealed class ControlCenterEntryService : IDisposable
     }
     private async Task RefreshTargets()
     {
-        if(_busy||_disposed)return;UpdateHotkey();_intercept=_enabled();_busy=true;Volatile.Write(ref _lastScan,Environment.TickCount64);
+        if(_busy||_disposed)return;UpdateHotkey();
+        if(_scanNative?.Invoke()==false){_targets=Array.Empty<Rect>();_bars=Array.Empty<Rect>();_intercept=false;return;}
+        _intercept=_enabled();_busy=true;Volatile.Write(ref _lastScan,Environment.TickCount64);
         try
         {
             var rects=await Task.Run(()=>
             {
-                var list=new List<Rect>();var network=Rect.Empty;var occupied=new List<Rect>();var bars=new List<Rect>();
+                var list=new List<Rect>();var trayAnchor=Rect.Empty;var bars=new List<Rect>();
                 // One cached round trip per taskbar instead of one cross-process call per property per element.
                 var cache=new CacheRequest{AutomationElementMode=AutomationElementMode.None};cache.Add(AutomationElement.ClassNameProperty);cache.Add(AutomationElement.NameProperty);cache.Add(AutomationElement.BoundingRectangleProperty);
                 foreach(AutomationElement taskbar in AutomationElement.RootElement.FindAll(TreeScope.Children,new OrCondition(new PropertyCondition(AutomationElement.ClassNameProperty,"Shell_TrayWnd"),new PropertyCondition(AutomationElement.ClassNameProperty,"Shell_SecondaryTrayWnd"))))
                 { var handle=new nint(taskbar.Current.NativeWindowHandle);if(handle==0)continue;
                 if(NativeMethods.GetWindowRect(handle,out var barRect))bars.Add(new Rect(barRect.Left,barRect.Top,Math.Max(0,barRect.Right-barRect.Left),Math.Max(0,barRect.Bottom-barRect.Top)));
                 try{var bar=AutomationElement.FromHandle(handle);AutomationElementCollection elements;using(cache.Activate())elements=bar.FindAll(TreeScope.Descendants,System.Windows.Automation.Condition.TrueCondition);
-                    foreach(AutomationElement element in elements){var current=element.Cached;if(!current.ClassName.StartsWith("SystemTray.",StringComparison.Ordinal))continue;string name=current.Name;if(!current.BoundingRectangle.IsEmpty)occupied.Add(current.BoundingRectangle);if(network.IsEmpty&&(name.StartsWith("网络",StringComparison.Ordinal)||name.StartsWith("Network",StringComparison.OrdinalIgnoreCase)))network=current.BoundingRectangle;
+                    foreach(AutomationElement element in elements){var current=element.Cached;if(!current.ClassName.StartsWith("SystemTray.",StringComparison.Ordinal))continue;string name=current.Name;
+                    if(trayAnchor.IsEmpty&&!current.BoundingRectangle.IsEmpty&&current.BoundingRectangle.Width>0)trayAnchor=current.BoundingRectangle;
                     if(name.StartsWith("网络",StringComparison.Ordinal)||name.StartsWith("音量",StringComparison.Ordinal)||name.StartsWith("电源",StringComparison.Ordinal)||name.StartsWith("Network",StringComparison.OrdinalIgnoreCase)||name.StartsWith("Speakers",StringComparison.OrdinalIgnoreCase)||name.StartsWith("Volume",StringComparison.OrdinalIgnoreCase)||name.StartsWith("Battery",StringComparison.OrdinalIgnoreCase))
                     {var r=current.BoundingRectangle;if(!r.IsEmpty&&r.Width>0)list.Add(r);}}
-                }catch(ElementNotAvailableException){}catch(InvalidOperationException){} } if(!network.IsEmpty){double previous=double.NegativeInfinity;foreach(var r in occupied)if(r.Right<=network.Left&&r.Right>previous)previous=r.Right;if(network.Left-previous<network.Height*1.25)network=Rect.Empty;}return (Normal:list.ToArray(),Anchor:network,Bars:bars.ToArray());
+                }catch(ElementNotAvailableException){}catch(InvalidOperationException){} } return (Normal:list.ToArray(),Anchor:trayAnchor,Bars:bars.ToArray());
             });
-            if(!_disposed){
+            if(!_disposed && _scanNative?.Invoke()!=false){
                 _targets=rects.Normal;_bars=rects.Bars;
-                // One scan that misses the network button (explorer busy, tray re-laying out) must not hide the accessory;
-                // it moves at once when the button is found elsewhere and hides only after two misses in a row.
-                var anchor=rects.Anchor;if(anchor.IsEmpty&&!NetworkAnchor.IsEmpty&&++_anchorMisses<2)anchor=NetworkAnchor;
-                if(!rects.Anchor.IsEmpty)_anchorMisses=0;
+                // Keep the last valid tray position through Explorer relayouts and transient UIA misses.
+                var anchor=rects.Anchor.IsEmpty?(NetworkAnchor.IsEmpty?FallbackTrayAnchor():NetworkAnchor):rects.Anchor;
                 if(NetworkAnchor!=anchor){NetworkAnchor=anchor;NetworkAnchorChanged?.Invoke(anchor);}
                 AccessoryRaise?.Invoke();
             }

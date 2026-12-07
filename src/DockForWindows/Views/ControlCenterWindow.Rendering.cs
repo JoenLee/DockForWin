@@ -51,7 +51,7 @@ public sealed partial class ControlCenterWindow
     private readonly FramePerformance _perf=new();private TimeSpan _renderTime;
     private void OnRendering(object? sender,EventArgs args)
     {
-        if(!_ready)return;if(_closing){MapGlassFrame(false);return;}ObserveBackgroundPress((NativeMethods.GetAsyncKeyState(1)&0x8000)!=0);
+        if(!_ready)return;if(_closing){MapGlassFrame(false);return;}
         if(args is RenderingEventArgs rendering){if(rendering.RenderingTime==_renderTime)return;_renderTime=rendering.RenderingTime;}
         double now=_runtime.Elapsed.TotalSeconds;
         _perf.OnFrame(now);

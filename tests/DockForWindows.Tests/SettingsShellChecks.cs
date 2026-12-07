@@ -49,7 +49,7 @@ internal static class SettingsShellChecks
                     Assert(((DockSettings)Field(legacy,"_draft")).StartWithWindows==pending.StartWithWindows,"legacy review preserves the supplied startup draft");legacy.Close();dock.Close();tracker.Dispose();
                 }
                 var host=(Grid)Field(window,"_pages");var nav=Find<ListBox>(window,"settings-shell-navigation");
-                Assert(nav.Items.Count==8,"eight original categories remain available");
+                Assert(nav.Items.Count==9,"launchpad category is available alongside the original categories");
                 Assert(!Tree<DockSurface>(window).Any()&&!Tree<GlassButtonChrome>(window).Any(),"settings shell has no live glass/capture visual");
                 Assert(((Grid)Find<FrameworkElement>(window,"settings-shell-two-columns")).ColumnDefinitions[0].Width.Value==240,"sidebar is 240 DIP");
                 Screenshot(window,Path.Combine(directory,"01-appearance.png"));

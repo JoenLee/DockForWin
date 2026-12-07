@@ -66,7 +66,7 @@ public sealed partial class ControlCenterWindow
             if(dt>.001)_revealVelocity=Math.Clamp((progress-_revealLast)/dt,-8,8);
             _revealLast=progress;_revealTime=now;ControlMotion.Stop(this,RevealProperty,progress);e.Handled=true;
         };
-        void Release(){if(!_revealPressed)return;_revealPressed=false;if(!_revealDragging)return;_revealDragging=false;double velocity=ControlMotion.Now-_revealTime>.1?0:_revealVelocity;header.ReleaseMouseCapture();SettleReveal(Reveal+velocity*.15>.5,velocity);}
+        void Release(){if(!_revealPressed)return;_revealPressed=false;if(!_revealDragging){if(_detailVisible)BackDetails();else Dismiss();return;}_revealDragging=false;double velocity=ControlMotion.Now-_revealTime>.1?0:_revealVelocity;header.ReleaseMouseCapture();SettleReveal(Reveal+velocity*.15>.5,velocity);}
         header.PreviewMouseLeftButtonUp+=(_,e)=>{bool dragged=_revealDragging;Release();if(dragged)e.Handled=true;};
         header.LostMouseCapture+=(_,_)=>Release();
     }

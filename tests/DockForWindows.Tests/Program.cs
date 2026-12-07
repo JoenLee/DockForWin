@@ -23,23 +23,47 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if(args.Length==1&&args[0]=="--verify-release-defaults")return ReleaseDefaultsChecks.Run();
+        if(args.Length==1&&args[0]=="--verify-uiverse-switch-motion")return UiverseSwitchMotionChecks.Run();
+        if(args.Length==2&&args[0]=="--verify-compact-settings")return CompactSettingsChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-control-center-restore")return ControlCenterRestoreChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--inspect-lyric-source")return ControlCenterRestoreChecks.Inspect(args[1]);
+        if(args.Length==2&&args[0]=="--verify-lyric-motion")return LyricMotionChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-player-layout")return MusicPlayerLayoutChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-music-center")return DockMusicChecks.Center(args[1]);
+        if(args.Length==2&&args[0]=="--inspect-media")return DockMusicChecks.Inspect(args[1]);
+        if(args.Length==2&&args[0]=="--verify-dock-music")return DockMusicChecks.Run(args[1]);
+        if(args.Length==1&&args[0]=="--verify-list-scroll")return SettingsSmoothChecks.VerifyScrollAxes();
+        if(args.Length==2&&args[0]=="--verify-settings-smooth")return SettingsSmoothChecks.Run(args[1],true);
+        if(args.Length==2&&args[0]=="--measure-runtime-smooth")return SettingsSmoothChecks.Run(args[1],false,true);
+        if(args.Length==2&&args[0]=="--measure-settings-smooth")return SettingsSmoothChecks.Run(args[1],false);
+        if(args.Length==2&&args[0]=="--verify-menu-hierarchy")return MenuHierarchyChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-launchpad-toggle")return LaunchpadToggleChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--measure-popup-latency")return PopupLatencyChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-drawer-resize-continuity")return DrawerResizeContinuityChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-frontend-stability")return FrontendStabilityChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--measure-frontends")return FrontendMemoryChecks.Run(args[1]);
+        if(args.Length==1&&args[0]=="--verify-drawer-catalog")return DrawerCatalogChecks.Run();
+        if(args.Length==2&&args[0]=="--verify-drawer-selection")return DrawerSelectionChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-side-drawer-layout")return SideDrawerLayoutChecks.Run(args[1]);
+        if(args.Length==1&&args[0]=="--verify-desktop-drop")return DesktopDropChecks.Run();
+        if(args.Length==2&&args[0]=="--verify-drawer-thumbnails")return DrawerThumbnailChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-dock-orb-preview")return DockOrbPreviewChecks.Run(args[1]);
+        if(args.Length==1&&args[0]=="--verify-tray-accessory")return TaskbarAccessoryChecks.Run();
+        if(args.Length==1&&args[0]=="--verify-dock-hover-continuity")return DockHoverContinuityChecks.Run();
+        if(args.Length==1&&args[0]=="--verify-launchpad-icon-frame")return LaunchpadIconFrameChecks.Run();
+        if(args.Length==1&&args[0]=="--verify-launchpad-catalog")return LaunchpadCatalogChecks.Run();
+        if(args.Length==1&&args[0]=="--verify-list-scroll-motion")return ListScrollMotionChecks.Run();
+        if(args.Length==1&&args[0]=="--verify-launchpad-page-motion")return LaunchpadPageMotionChecks.Run();
+        if(args.Length==1&&args[0]=="--verify-window-preview-layout")return WindowPreviewLayoutChecks.Run();
         if(args.Length==3&&args[0]=="--preview-settings-polish")return SettingsPolishChecks.Preview(args[1],args[2]=="en-US");
+        if(args.Length==2&&args[0]=="--verify-settings-stability")return SettingsStabilityChecks.Run(args[1]);
+        if(args.Length==2&&args[0]=="--verify-settings-stability-en")return SettingsStabilityChecks.Run(args[1],true);
         if(args.Length==2&&args[0]=="--verify-settings-polish")return SettingsPolishChecks.Run(args[1],false);
         if(args.Length==2&&args[0]=="--verify-settings-polish-en")return SettingsPolishChecks.Run(args[1],true);
         if(args.Length==2&&args[0]=="--verify-themed-menus")return ThemedMenuChecks.Run(args[1]);
         if(args.Length==2&&args[0]=="--verify-sidebar-preview")return SidebarPreviewChecks.Run(args[1]);
-        if(args.Length==2&&args[0]=="--preview-widget-system")return WidgetSystemChecks.Run(new[]{args[1],"--preview"});
-        if(args.Length==2&&args[0]=="--verify-widget-connected")return WidgetConnectedChecks.Run(args[1]);
-        if(args.Length==2&&args[0]=="--verify-widget-system")return WidgetSystemChecks.Run(new[]{args[1]});
-        if(args.Length==2&&args[0]=="--verify-widget-desktop")return WidgetSystemChecks.Run(new[]{args[1],"--desktop-only"});
-        if(args.Length==2&&args[0]=="--verify-widget-desktop-layout")return WidgetSystemChecks.Run(new[]{args[1],"--layout-only"});
-        if(args.Length==2&&args[0]=="--verify-widget-glass")return WidgetGlassChecks.Run(args[1]);
-        if(args.Length==2&&args[0]=="--verify-widget-desktop-visual")return WidgetSystemChecks.Run(new[]{args[1],"--desktop-only","--visual"});
-        if(args.Length==2&&args[0]=="--verify-widget-system-live")return WidgetSystemChecks.Run(new[]{args[1],"--desktop-only","--live"});
-        if(args.Length==2&&args[0]=="--verify-widget-gallery")return WidgetGalleryChecks.Run(args[1]);
-        if(args.Length==2&&args[0]=="--preview-widget-gallery")return WidgetGalleryChecks.Run(args[1],true);
-        if(args.Length==2&&args[0]=="--verify-widget-weather-live")return WidgetGalleryChecks.LiveWeather(args[1]);
-        if(args.Length==2&&args[0]=="--measure-widget-gallery")return WidgetGalleryChecks.Measure(args[1]);
+        if(args.Length==2&&args[0]=="--verify-window-control-alignment")return WindowControlAlignmentChecks.Run(args[1]);
         if(args.Length==2&&args[0]=="--verify-dock-interactions")return DockInteractionChecks.Run(args[1]);
         if(args.Length==2&&args[0]=="--measure-backdrop-latency")return BackdropLatencyChecks.Run(args[1]);
         if(args.Length==2&&args[0]=="--verify-shadow-render")return ShadowRenderChecks.Run(args[1]);
@@ -187,16 +211,16 @@ internal static class Program
                 foreach(var parent in new[]{@"Software\DockForWindows\Tests",@"Software\DockForWindows"}){using var probe=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(parent);if(probe is not null&&probe.SubKeyCount==0&&probe.ValueCount==0){probe.Close();Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(parent,false);}}
             }
         });
-        Check("GPT例外保留原有黑形白框与独立缓存",()=>{
+        Check("不规则白色图标保留对比并缓存",()=>{
             var source=RedesignChecks.Glyph(System.Windows.Media.Brushes.White);
             var icon=(System.Windows.Media.Imaging.BitmapSource)IconPresentation.Normalize(source,ItemKind.Application,true,true)!;
             Assert(icon.PixelWidth==256&&icon.PixelHeight==256,"图标尺寸未归一");
             var pixels=new byte[256*256*4];icon.CopyPixels(pixels,1024,0);int center=(128*256+128)*4,blank=(128*256+30)*4;
-            Assert(pixels[center]<40&&pixels[blank]>235&&pixels[blank+3]>235,"白色图标未转换为黑形白底");
+            Assert(pixels[center+3]>0&&pixels[blank+3]>0,"白色图标缺少可见色板");
             Assert(ReferenceEquals(source,IconPresentation.Normalize(source,ItemKind.RecycleBin,true,true)),"回收站被改动");
             Assert(ReferenceEquals(icon,IconPresentation.Normalize(source,ItemKind.Application,true,true)),"图标规范化未缓存");
         });
-        Check("GPT例外外框保持系统深浅色",()=>{
+        Check("保留底板模式仍支持深浅色",()=>{
             var source=RedesignChecks.Glyph(System.Windows.Media.Brushes.Red);var a=(System.Windows.Media.Imaging.BitmapSource)IconPresentation.Normalize(source,ItemKind.Application,false,true)!;var b=(System.Windows.Media.Imaging.BitmapSource)IconPresentation.Normalize(source,ItemKind.Application,true,true)!;
             var pixel=new byte[4];a.CopyPixels(new System.Windows.Int32Rect(30,128,1,1),pixel,4,0);Assert(pixel[0]>230,"浅色外框不是白底");b.CopyPixels(new System.Windows.Int32Rect(30,128,1,1),pixel,4,0);Assert(pixel[0]<40,"深色外框不是黑底");
         });

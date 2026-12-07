@@ -38,6 +38,17 @@ public static class IconPresentation
         }
         bool regular=square && opaque/(double)(width*height)>.83 && edge>total*.5;
         bool monochromeWhite=!regular && white>opaque*.88;
+        if(!preservePlate && square && !regular && edge >= total*.75 && opaque/(double)(width*height)<.35)
+        {
+            // Sparse icons sometimes carry a faint square frame baked into the source bitmap.
+            int rim=Math.Max(2,Math.Min(width,height)/64);
+            for(int y=top;y<=bottom;y++)for(int x=left;x<=right;x++)
+                if(x-left<rim||right-x<rim||y-top<rim||bottom-y<rim)
+                {int p=(y*size+x)*4;pixels[p]=pixels[p+1]=pixels[p+2]=pixels[p+3]=0;}
+            bitmap=new RenderTargetBitmap(size,size,96,96,PixelFormats.Pbgra32);
+            var cleaned=BitmapSource.Create(size,size,96,96,PixelFormats.Pbgra32,null,pixels,size*4);
+            var visual=new DrawingVisual();using(var dc=visual.RenderOpen())dc.DrawImage(cleaned,new Rect(0,0,size,size));bitmap.Render(visual);
+        }
         var foreground=new CroppedBitmap(bitmap,new Int32Rect(left,top,width,height));foreground.Freeze();
         if(!preservePlate){
             var naked=new DrawingVisual();using(var dc=naked.RenderOpen()){

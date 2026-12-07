@@ -21,6 +21,9 @@ public sealed class DockSurface : FrameworkElement
     private readonly BlurEffect _frost = new() { Radius = 0, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
     private readonly SurfaceOverlay _overlay;
     private readonly TintLayer _tintLayer;
+    private Brush? _musicLight;private Rect _musicLightBounds;private double _musicLightAmount;
+    private readonly RadialGradientBrush _musicFalloff=new(){GradientStops=new GradientStopCollection{new(Colors.White,0),new(Color.FromArgb(130,255,255,255),.45),new(Colors.Transparent,1)},RadiusX=.65,RadiusY=.65};
+    internal void SetMusicLight(Brush? light,Rect bounds,double amount){if(ReferenceEquals(light,_musicLight)&&bounds==_musicLightBounds&&Math.Abs(amount-_musicLightAmount)<.001)return;_musicLight=light;_musicLightBounds=bounds;_musicLightAmount=amount;_tintLayer.InvalidateVisual();}
     // Colour cast laid through the glass ("色调"): transparent means none. Drawn between the refracted backdrop
     // and the light, at low alpha, so it reads as tinted glass rather than paint.
     public Color GlassTintColor { get; set; } = Colors.Transparent;
@@ -51,8 +54,23 @@ public sealed class DockSurface : FrameworkElement
     // matches the refraction -> frost -> lighting chain below, which wider frost keeps using. One effect instead of
     // three per plate is what makes moving glass (the entrance, a reflow) cheap.
     internal bool FusedOptics { get; set; }
+    private bool _screenAlignedBackdrop;
+    private Point _mappedOrigin = new(double.NaN, double.NaN);
+    internal bool ScreenAlignedBackdrop
+    {
+        get => _screenAlignedBackdrop;
+        set
+        {
+            if (_screenAlignedBackdrop == value) return;
+            _screenAlignedBackdrop = value;
+            if (value) LayoutUpdated += FollowBackdropLayout;
+            else LayoutUpdated -= FollowBackdropLayout;
+        }
+    }
     private bool _fused;
     private ImageSource? _backdrop;
+    private Geometry? _sourceClip, _sourceClipOutline;
+    private Point _sourceClipOrigin;
     private readonly AdaptiveGlassAppearance _adaptiveAppearance = new();
     public double EffectiveGlassTint => AdaptiveGlassAppearance.TintOpacity(GlassTint, _adaptiveAppearance.Luminance);
     public Rect BackdropScreenBounds { get; set; } = Rect.Empty;
@@ -88,8 +106,13 @@ public sealed class DockSurface : FrameworkElement
         protected override void OnRender(DrawingContext drawing)
         {
             var color = _owner.GlassTintColor;
-            if (_owner._geometry is null || !_owner.UseGlass || _owner.ClassicMaterial || color.A == 0) return;
-            var brush = new SolidColorBrush(color); brush.Freeze(); drawing.DrawGeometry(brush, null, _owner._geometry);
+            if (_owner._geometry is null || !_owner.UseGlass || _owner.ClassicMaterial) return;
+            if(color.A>0){var brush = new SolidColorBrush(color); brush.Freeze(); drawing.DrawGeometry(brush, null, _owner._geometry);}
+            if(_owner._musicLight is not null&&_owner._musicLightAmount>.001&&!_owner._musicLightBounds.IsEmpty){
+                // Local colour spill sits between the existing refraction and glass lighting passes.
+                drawing.PushClip(_owner._geometry);drawing.PushOpacity(Math.Clamp(_owner._musicLightAmount,0,1)*.32*_owner.GlassOpacity);drawing.PushOpacityMask(_owner._musicFalloff);
+                var bounds=_owner._musicLightBounds;bounds.Inflate(22,16);drawing.DrawRectangle(_owner._musicLight,null,bounds);drawing.Pop();drawing.Pop();drawing.Pop();
+            }
         }
     }
     private sealed class SurfaceOverlay : FrameworkElement
@@ -100,13 +123,31 @@ public sealed class DockSurface : FrameworkElement
     }
     // Set by transformed control-center cards; the Dock uses its usual monitor DPI.
     internal DpiScale? CapturePixelScale { get; set; }
+    private Point BackdropOrigin()
+    {
+        if (ScreenAlignedBackdrop && PresentationSource.FromVisual(this) is { RootVisual: Visual root, CompositionTarget: { } target })
+        {
+            // PointToScreen rounds child coordinates to physical pixels; retain the layout's fractional offset.
+            var offset = target.TransformToDevice.Transform(TransformToAncestor(root).Transform(new Point()));
+            return root.PointToScreen(new Point()) + (Vector)offset;
+        }
+        return PointToScreen(new Point());
+    }
+    private void FollowBackdropLayout(object? sender, EventArgs e)
+    {
+        // A parent's final arrange offset is applied after its stretched child has been arranged.
+        if (UseGlass && GlassOpacity > 0 && Backdrop is BitmapSource && IsLoaded &&
+            PresentationSource.FromVisual(this) is not null && BackdropOrigin() != _mappedOrigin)
+            ConfigureBackdrop(RenderSize);
+    }
     private void ConfigureBackdrop(Size size)
     {
+        UpdateGeometry(size);
         if(ClassicMaterial){_backdropHost.Visibility=Visibility.Collapsed;_overlay.Visibility=Visibility.Visible;_overlay.Effect=null;_overlay.Opacity=1;return;}
         var dpi = CapturePixelScale ?? VisualTreeHelper.GetDpi(this);
         if (UseGlass && Backdrop is BitmapSource sample && size.Width > 0 && size.Height > 0)
         {
-            var adaptiveOrigin = BackdropScreenBounds.IsEmpty || PresentationSource.FromVisual(this) is null ? new Point() : PointToScreen(new Point());
+            var adaptiveOrigin = BackdropScreenBounds.IsEmpty || PresentationSource.FromVisual(this) is null ? new Point() : BackdropOrigin();
             var adaptiveBounds = BackdropScreenBounds.IsEmpty ? new Rect(0, 0, sample.PixelWidth, sample.PixelHeight) : BackdropScreenBounds;
             // Exclude the source padding and rounded ends: only the pane's background.
             var region = new Int32Rect((int)Math.Floor(adaptiveOrigin.X - adaptiveBounds.X + size.Width * dpi.DpiScaleX * .1),
@@ -136,12 +177,14 @@ public sealed class DockSurface : FrameworkElement
         {
             origin = new Point(); bounds = new Rect(0, 0, image.PixelWidth, image.PixelHeight);
         }
-        else origin = PointToScreen(new Point());
+        else origin = BackdropOrigin();
+        _mappedOrigin = origin;
         double frostRadius = 24 * Math.Pow(Math.Clamp(GlassFrost, 0, 1), 1.6);
         double reachX = (Math.Ceiling(frostRadius) + 3) * dpi.DpiScaleX, reachY = (Math.Ceiling(frostRadius) + 3) * dpi.DpiScaleY;
         int left = (int)Math.Clamp(Math.Floor(origin.X - bounds.X - reachX), 0, image.PixelWidth), top = (int)Math.Clamp(Math.Floor(origin.Y - bounds.Y - reachY), 0, image.PixelHeight);
         int right = (int)Math.Clamp(Math.Ceiling(origin.X - bounds.X + size.Width * dpi.DpiScaleX + reachX), left, image.PixelWidth), bottom = (int)Math.Clamp(Math.Ceiling(origin.Y - bounds.Y + size.Height * dpi.DpiScaleY + reachY), top, image.PixelHeight);
         var crop = new Int32Rect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+
         if (!ReferenceEquals(_backdropBrush.ImageSource, image)) _backdropBrush.ImageSource = image;
         var viewbox = new Rect((double)crop.X / image.PixelWidth, (double)crop.Y / image.PixelHeight, (double)crop.Width / image.PixelWidth, (double)crop.Height / image.PixelHeight);
         if (_backdropBrush.Viewbox != viewbox) _backdropBrush.Viewbox = viewbox;
@@ -151,13 +194,20 @@ public sealed class DockSurface : FrameworkElement
         int kernel = (int)Math.Floor(frostRadius * dpi.DpiScaleX + 1e-9);
         bool fused = FusedOptics && _refraction is not null && _lighting is not null && ConstrainFrostToOutline && GlassTintColor.A == 0 && kernel <= 3;
         _fused = fused;
+        _overlay.Clip = _geometry;
+        _frostClip.Clip = ConstrainFrostToOutline && !fused ? _geometry : null;
         if (!fused && _geometry is not null)
         {
-            var sourceClip = _geometry.Clone(); sourceClip.Transform = new TranslateTransform(-imageRectangle.X, -imageRectangle.Y);
-            sourceClip.Freeze(); _backdropHost.Clip = sourceClip;
+            if (!ReferenceEquals(_sourceClipOutline, _geometry) || _sourceClipOrigin != imageRectangle.TopLeft)
+            {
+                var clip = _geometry.Clone(); clip.Transform = new TranslateTransform(-imageRectangle.X, -imageRectangle.Y);
+                clip.Freeze(); _sourceClip = clip; _sourceClipOutline = _geometry; _sourceClipOrigin = imageRectangle.TopLeft;
+            }
+            _backdropHost.Clip = _sourceClip;
         }
         if (fused)
         {
+            _sourceClip = _sourceClipOutline = null;
             _backdropHost.Clip = null; _backdropHost.Effect = null; _backdropHost.Opacity = 1; _frostClip.Clip = null;
             _overlay.Visibility = Visibility.Hidden;
             _refraction!.Frost = FrostWeights(kernel);
@@ -279,13 +329,17 @@ public sealed class DockSurface : FrameworkElement
             path.BezierTo(convert(1 - segment.B.Y, 1 - segment.B.X), convert(1 - segment.A.Y, 1 - segment.A.X), convert(1 - segment.Start.Y, 1 - segment.Start.X), true, false);
         }
     }
+    private void UpdateGeometry(Size size)
+    {
+        if (_geometry is null || _lastSize != size || _lastRadius != Radius || _lastStroke != StrokeWidth || _lastExponent!=CornerExponent)
+        {
+            _geometry = CreateGeometry(size, Radius, StrokeWidth,CornerExponent);
+            _lastSize = size; _lastRadius = Radius; _lastStroke = StrokeWidth;_lastExponent=CornerExponent;
+        }
+    }
     protected override void OnRender(DrawingContext drawing)
     {
-        if (_geometry is null || _lastSize != RenderSize || _lastRadius != Radius || _lastStroke != StrokeWidth || _lastExponent!=CornerExponent)
-        {
-            _geometry = CreateGeometry(RenderSize, Radius, StrokeWidth,CornerExponent);
-            _lastSize = RenderSize; _lastRadius = Radius; _lastStroke = StrokeWidth;_lastExponent=CornerExponent;
-        }
+        UpdateGeometry(RenderSize);
         // Clip the material children, not the outer surface: its ambient shadow
         // must be able to extend beyond the rounded outline.
         // A fused plate clips itself in its shader; its outline clips stay off.
